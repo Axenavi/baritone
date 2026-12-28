@@ -6,13 +6,17 @@
 >
 > If something breaks in this build, open an issue [here](https://github.com/Axenavi/baritone/issues), not in the official repo or its Discord. When an official 26.4 release comes out, use that one.
 
-**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-fabric-1.20.0+unofficial.26.4.1.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-neoforge-1.20.0+unofficial.26.4.1.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-forge-1.20.0+unofficial.26.4.1.jar) | [all files](https://github.com/Axenavi/baritone/releases)
+**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-fabric-1.20.0+unofficial.26.4.1.r2.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r2.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-forge-1.20.0+unofficial.26.4.1.r2.jar) | [all files](https://github.com/Axenavi/baritone/releases)
 
 Changes from the official `26.3` branch (December 2026):
 
 - Runs on Minecraft 26.4.1 with Fabric, NeoForge and Forge
 - Fixed a game crash that could happen while `#elytra` was landing
 - Forge: `#mine` now picks up what it mined when you play on a server
+- `#mine` finds ores that are further away when the closest ones can't be mined, for example because they touch lava
+- `#mine` no longer gives up with "Unable to find any path" while it's picking up the last item
+- Building: stairs, logs and other blocks that depend on where you stand get placed from a spot where they face the right way, instead of getting stuck next to them
+- Building: if something can't be placed, it says which blocks and pauses, instead of trying forever
 
 It has the same license as Baritone, [LGPL-3.0](LICENSE). Everything below is the official README.
 
