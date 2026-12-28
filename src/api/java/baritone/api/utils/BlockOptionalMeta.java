@@ -273,7 +273,15 @@ public final class BlockOptionalMeta {
             LootParams lv2 = params.withParameter(LootContextParams.BLOCK_STATE, state.defaultBlockState()).create(LootContextParamSets.BLOCK);
             ServerLevelStub lv3 = (ServerLevelStub) lv2.getLevel();
             LootTable lv4 = lv3.holder().getLootTable(lv.get());
-            return((ILootTable) lv4).invokeGetRandomItems(new LootContext.Builder(lv2).withOptionalRandomSeed(1).create(null));
+            try {
+                return ((ILootTable) lv4).invokeGetRandomItems(new LootContext.Builder(lv2).withOptionalRandomSeed(1).create(null));
+            } catch (IllegalStateException e) {
+                // Forge only has its loot modifiers once a server was started in this game, so on
+                // a multiplayer server it throws here. Use the drops without modifiers instead.
+                List<ItemStack> items = new ArrayList<>();
+                lv4.getRandomItemsRaw(new LootContext.Builder(lv2).withOptionalRandomSeed(1).create(null), items::add);
+                return items;
+            }
         }
     }
 
