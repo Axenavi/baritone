@@ -3,15 +3,18 @@
   "id": "baritone",
   "version": "${version}",
 
-  "name": "Baritone",
-  "description": "Google Maps for Blockgame",
+  "name": "Baritone (Unofficial)",
+  "description": "Google Maps for Blockgame. Unofficial build for Minecraft 26.4.1, not made or supported by the Baritone developers.",
   "authors": [
     "leijurv", "Brady"
   ],
+  "contributors": [
+    "Axenavi (unofficial 26.4.1 port)"
+  ],
   "contact": {
-    "homepage": "https://github.com/cabaletta/baritone",
-    "sources": "https://github.com/cabaletta/baritone",
-    "issues": "https://github.com/cabaletta/baritone/issues"
+    "homepage": "https://github.com/Axenavi/baritone",
+    "sources": "https://github.com/Axenavi/baritone",
+    "issues": "https://github.com/Axenavi/baritone/issues"
   },
 
   "license": "LGPL-3.0",
@@ -25,13 +28,6 @@
   ],
   "depends": {
     "fabricloader": ">=0.19.5",
-    "minecraft": "~26.3"
-  },
-  "custom": {
-    "modmenu": {
-      "links": {
-        "modmenu.discord": "https://discord.gg/s6fRBAUpmr"
-      }
-    }
+    "minecraft": "~26.4.1"
   }
 }

@@ -9,7 +9,7 @@ modLoader="javafml" #mandatory
 loaderVersion="[1,)" #mandatory This is typically bumped every Minecraft version by Forge. See our download page for lists of versions.
 license="https://raw.githubusercontent.com/cabaletta/baritone/1.16.2/LICENSE"
 # A URL to refer people to when problems occur with this mod
-issueTrackerURL="https://github.com/cabaletta/baritone/issues" #optional
+issueTrackerURL="https://github.com/Axenavi/baritone/issues" #optional
 # A list of mods - how many allowed here is determined by the individual mod loader
 [[mods]] #mandatory
 # The modid of the mod
@@ -17,25 +17,25 @@ modId="baritoe" #mandatory
 # The version number of the mod - there's a few well known ${} variables useable here or just hardcode it
 version="${version}" #mandatory
  # A display name for the mod
-displayName="Baritone" #mandatory
+displayName="Baritone (Unofficial)" #mandatory
 # A URL for the "homepage" for this mod, displayed in the mod UI
-displayURL="https://github.com/cabaletta/baritone" #optional
+displayURL="https://github.com/Axenavi/baritone" #optional
 # A file name (in the root of the mod JAR) containing a logo for display
 #logoFile="examplemod.png" #optional
 # A text field displayed in the mod UI
-credits="Hat Gamers" #optional
+credits="Hat Gamers. Unofficial 26.4.1 port by Axenavi" #optional
 # A text field displayed in the mod UI
 authors="leijurv, Brady" #optional
 # The description text for the mod (multi line!) (#mandatory)
 description='''
-A Minecraft pathfinder bot.
+A Minecraft pathfinder bot. Unofficial build for Minecraft 26.4.1, not made or supported by the Baritone developers.
 '''
 
 [[dependencies.baritoe]]
 modId="minecraft"
 type="required"
 # This version range declares a minimum of the current minecraft version up to but not including the next major version
-versionRange="[26.3, 26.4)"
+versionRange="[26.4.1, 26.5)"
 ordering="NONE"
 side="BOTH"
 

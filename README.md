@@ -1,4 +1,22 @@
-# Baritone
+# Baritone (unofficial build for Minecraft 26.4.1)
+
+> [!IMPORTANT]
+> This is an **unofficial** fork of [cabaletta/baritone](https://github.com/cabaletta/baritone). It isn't made, checked or supported by the Baritone developers.
+> All credit for Baritone goes to [leijurv](https://github.com/leijurv), [Brady](https://github.com/ZeroMemes) and the other [contributors](https://github.com/cabaletta/baritone/graphs/contributors).
+>
+> If something breaks in this build, open an issue [here](https://github.com/Axenavi/baritone/issues), not in the official repo or its Discord. When an official 26.4 release comes out, use that one.
+
+**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-fabric-1.20.0+unofficial.26.4.1.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-neoforge-1.20.0+unofficial.26.4.1.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1/baritone-api-forge-1.20.0+unofficial.26.4.1.jar) | [all files](https://github.com/Axenavi/baritone/releases)
+
+Changes from the official `26.3` branch (December 2026):
+
+- Runs on Minecraft 26.4.1 with Fabric, NeoForge and Forge
+- Fixed a game crash that could happen while `#elytra` was landing
+- Forge: `#mine` now picks up what it mined when you play on a server
+
+It has the same license as Baritone, [LGPL-3.0](LICENSE). Everything below is the official README.
+
+---
 
 <p align="center">
   <a href="https://github.com/cabaletta/baritone/releases/"><img src="https://img.shields.io/github/downloads/cabaletta/baritone/total.svg" alt="GitHub All Releases"/></a>
