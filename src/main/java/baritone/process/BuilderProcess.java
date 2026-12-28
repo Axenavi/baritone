@@ -47,10 +47,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -89,6 +91,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private int layer;
     private int numRepeats;
     private List<BlockState> approxPlaceable;
+    // only for blocks that we couldn't place from where their usual goal took us, normally because they'd face the wrong way
+    private final Map<BetterBlockPos, Set<BetterBlockPos>> placesToStand = new HashMap<>();
+    private final Map<BetterBlockPos, Set<BetterBlockPos>> triedStandingAt = new HashMap<>();
+    private final LongOpenHashSet correctBefore = new LongOpenHashSet(); // unlike observedCompleted, nothing gets removed from this
+    private boolean lookAhead = true;
+    private int stalledTicks;
     public int stopAtHeight = 0;
 
     public BuilderProcess(Baritone baritone) {
@@ -155,10 +163,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         this.numRepeats = 0;
         this.observedCompleted = new LongOpenHashSet();
         this.incorrectPositions = null;
+        forgetPlacesToStand();
     }
 
     public void resume() {
         paused = false;
+        forgetPlacesToStand();
     }
 
     public void pause() {
@@ -345,10 +355,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     }
 
     private Optional<Placement> possibleToPlace(BlockState toPlace, int x, int y, int z, BlockStateInterface bsi) {
+        return possibleToPlace(toPlace, x, y, z, bsi, RayTraceUtils.inferSneakingEyePosition(ctx.player()), false);
+    }
+
+    private Optional<Placement> possibleToPlace(BlockState toPlace, int x, int y, int z, BlockStateInterface bsi, Vec3 eye, boolean alreadyPlausible) {
         // these two don't care which face we're placing against, but they were asked for every face
         // placementPlausible is an entity collision query, so that's up to six of those per position per tick
         // still only asked once we've found something solid to place against, like before
-        boolean checkedPlaceable = false;
+        boolean checkedPlaceable = alreadyPlausible;
         for (Direction against : Direction.values()) {
             BetterBlockPos placeAgainstPos = new BetterBlockPos(x, y, z).relative(against);
             BlockState placeAgainstState = bsi.get0(placeAgainstPos);
@@ -371,9 +385,10 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 double placeX = placeAgainstPos.x + aabb.minX * placementMultiplier.x + aabb.maxX * (1 - placementMultiplier.x);
                 double placeY = placeAgainstPos.y + aabb.minY * placementMultiplier.y + aabb.maxY * (1 - placementMultiplier.y);
                 double placeZ = placeAgainstPos.z + aabb.minZ * placementMultiplier.z + aabb.maxZ * (1 - placementMultiplier.z);
-                Rotation rot = RotationUtils.calcRotationFromVec3d(RayTraceUtils.inferSneakingEyePosition(ctx.player()), new Vec3(placeX, placeY, placeZ), ctx.playerRotations());
+                Rotation rot = RotationUtils.calcRotationFromVec3d(eye, new Vec3(placeX, placeY, placeZ), ctx.playerRotations());
                 Rotation actualRot = baritone.getLookBehavior().getAimProcessor().peekRotation(rot);
-                HitResult result = RayTraceUtils.rayTraceTowards(ctx.player(), actualRot, ctx.playerController().getBlockReachDistance(), true);
+                Vec3 end = eye.add(RotationUtils.calcLookDirectionFromRotation(actualRot).scale(ctx.playerController().getBlockReachDistance()));
+                HitResult result = ctx.world().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, ctx.player()));
                 if (result != null && result.getType() == HitResult.Type.BLOCK && ((BlockHitResult) result).getBlockPos().equals(placeAgainstPos) && ((BlockHitResult) result).getDirection() == against.getOpposite()) {
                     OptionalInt hotbar = hasAnyItemThatWouldPlace(toPlace, result, actualRot);
                     if (hotbar.isPresent()) {
@@ -383,6 +398,100 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             }
         }
         return Optional.empty();
+    }
+
+    private void forgetPlacesToStand() {
+        placesToStand.clear();
+        triedStandingAt.clear();
+        correctBefore.clear();
+        lookAhead = true;
+        stalledTicks = 0;
+    }
+
+    /**
+     * We've been standing in the goal for a while and there's nothing that we can place from here. That's what happens
+     * with stairs and the like, they end up facing a direction that depends on where we stand. Being next to them isn't
+     * enough, so work out from which positions it does come out right, and go to one of those instead.
+     *
+     * @return whether any goals changed because of this
+     */
+    private boolean findPlacesToStand(BuilderCalculationContext bcc) {
+        BetterBlockPos feet = ctx.playerFeet();
+        boolean changed = false;
+        int lookedAhead = 0;
+        for (BetterBlockPos pos : incorrectPositions) {
+            if (pos.distSqr(feet) > 25) {
+                continue;
+            }
+            BlockState current = bcc.bsi.get0(pos);
+            BlockState desired = bcc.getSchematic(pos.x, pos.y, pos.z, current);
+            if (desired == null || !(current.getBlock() instanceof AirBlock) || !hasItemFor(approxPlaceable.subList(0, 9), desired)) {
+                continue;
+            }
+            Goal goal = placementGoal(pos, bcc);
+            if (goal == null) {
+                continue;
+            }
+            boolean there = goal.isInGoal(feet);
+            if (!there && !lookAhead) {
+                continue;
+            }
+            if (!there && ++lookedAhead > 32) {
+                continue; // that's a lot of raytracing for a single tick, do the rest next time
+            }
+            VoxelShape shape = desired.getCollisionShape(ctx.world(), pos);
+            if (!shape.isEmpty() && !ctx.world().isUnobstructed(ctx.player(), shape.move(pos.getX(), pos.getY(), pos.getZ()))) {
+                continue; // something other than us is in the way, it'll probably leave
+            }
+            boolean survives = desired.canSurvive(ctx.world(), pos);
+            if (!there) {
+                // we haven't been to this one, but if it can't be placed from anywhere then there's no point in going
+                if (!survives || calcPlacesToStand(bcc, pos, desired, Collections.emptySet(), true).isEmpty()) {
+                    placesToStand.put(pos, Collections.emptySet());
+                    changed = true;
+                }
+                continue;
+            }
+            Set<BetterBlockPos> tried = triedStandingAt.computeIfAbsent(pos, p -> new HashSet<>());
+            tried.add(feet);
+            placesToStand.put(pos, survives ? calcPlacesToStand(bcc, pos, desired, tried, false) : Collections.emptySet());
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * @param any stop at the first position that works, no matter how we'd get there
+     */
+    private Set<BetterBlockPos> calcPlacesToStand(BuilderCalculationContext bcc, BetterBlockPos pos, BlockState desired, Set<BetterBlockPos> tried, boolean any) {
+        Set<BetterBlockPos> onGround = new HashSet<>();
+        Set<BetterBlockPos> inAir = new HashSet<>();
+        double eyeHeight = ctx.player().getEyeHeight(Pose.CROUCHING);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -3; dy <= 2; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    BetterBlockPos feet = new BetterBlockPos(pos.x + dx, pos.y + dy, pos.z + dz);
+                    if (feet.equals(pos) || feet.above().equals(pos) || tried.contains(feet)) {
+                        continue;
+                    }
+                    if (!MovementHelper.canWalkThrough(bcc, feet.x, feet.y, feet.z) || !MovementHelper.canWalkThrough(bcc, feet.x, feet.y + 1, feet.z)) {
+                        continue;
+                    }
+                    boolean ground = MovementHelper.canWalkOn(bcc, feet.x, feet.y - 1, feet.z);
+                    if (!any && !ground && bcc.getSchematic(feet.x, feet.y - 1, feet.z, bcc.bsi.get0(feet.x, feet.y - 1, feet.z)) != null) {
+                        continue; // we'd have to put something there that doesn't belong there, break it again, and so on forever
+                    }
+                    if (possibleToPlace(desired, pos.x, pos.y, pos.z, bcc.bsi, new Vec3(feet.x + 0.5, feet.y + eyeHeight, feet.z + 0.5), true).isPresent()) {
+                        (ground ? onGround : inAir).add(feet);
+                        if (any) {
+                            return onGround.isEmpty() ? inAir : onGround;
+                        }
+                    }
+                }
+            }
+        }
+        // don't build a pillar just to stand there if we can also do it from the ground
+        return onGround.isEmpty() ? inAir : onGround;
     }
 
     private OptionalInt hasAnyItemThatWouldPlace(BlockState desired, HitResult result, Rotation rot) {
@@ -573,7 +682,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             outer:
             for (BlockState desired : desirableOnHotbar) {
                 for (int i = 0; i < 9; i++) {
-                    if (valid(approxPlaceable.get(i), desired, true)) {
+                    if (isItemFor(approxPlaceable.get(i), desired)) {
                         usefulSlots.add(i);
                         continue outer;
                     }
@@ -584,7 +693,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             outer:
             for (int i = 9; i < 36; i++) {
                 for (BlockState desired : noValidHotbarOption) {
-                    if (valid(approxPlaceable.get(i), desired, true)) {
+                    if (isItemFor(approxPlaceable.get(i), desired)) {
                         if (!baritone.getInventoryBehavior().attemptToPutOnHotbar(i, usefulSlots::contains)) {
                             // awaiting inventory move, so pause
                             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
@@ -596,6 +705,23 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
 
         Goal goal = assemble(bcc, approxPlaceable.subList(0, 9));
+        if (goal != null && !toPlace.isPresent() && !toBreak.isPresent() && isSafeToCancel && ctx.player().onGround() && goal.isInGoal(ctx.playerFeet())) {
+            if (++stalledTicks >= 10) {
+                stalledTicks = 0;
+                if (findPlacesToStand(bcc)) {
+                    goal = assemble(bcc, approxPlaceable.subList(0, 9));
+                }
+            }
+        } else {
+            stalledTicks = 0;
+        }
+        if (goal == null && lookAhead && placesToStand.values().stream().anyMatch(Set::isEmpty)) {
+            // before giving up, go to each of them once instead of only looking from afar. the blocks that we climb up on
+            // can be just what was missing to place something against
+            lookAhead = false;
+            retryImpossible();
+            goal = assemble(bcc, approxPlaceable.subList(0, 9));
+        }
         if (goal == null) {
             goal = assemble(bcc, approxPlaceable, true); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
             if (goal == null) {
@@ -638,6 +764,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private void recalcNearby(BuilderCalculationContext bcc) {
         BetterBlockPos center = ctx.playerFeet();
         int radius = Baritone.settings().builderTickScanRadius.value;
+        boolean progress = false;
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 for (int dz = -radius; dz <= radius; dz++) {
@@ -649,7 +776,10 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                         // we care about this position
                         BetterBlockPos pos = new BetterBlockPos(x, y, z);
                         if (valid(bcc.bsi.get0(x, y, z), desired, false)) {
-                            incorrectPositions.remove(pos);
+                            boolean firstTime = correctBefore.add(BetterBlockPos.longHash(pos));
+                            if (incorrectPositions.remove(pos) && firstTime) {
+                                progress = true;
+                            }
                             observedCompleted.add(BetterBlockPos.longHash(pos));
                         } else {
                             incorrectPositions.add(pos);
@@ -659,6 +789,18 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 }
             }
         }
+        if (progress) {
+            // a new block is something new to place against, so what was impossible before might work now
+            // only count each position once though, otherwise a block that keeps getting placed and broken again (like
+            // what we climb up on) means that we never find out that the rest is impossible
+            lookAhead = true;
+            retryImpossible();
+        }
+    }
+
+    private void retryImpossible() {
+        placesToStand.values().removeIf(Set::isEmpty);
+        triedStandingAt.keySet().retainAll(placesToStand.keySet());
     }
 
     private void fullRecalc(BuilderCalculationContext bcc) {
@@ -711,13 +853,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         List<BetterBlockPos> flowingLiquids = new ArrayList<>();
         Map<BlockState, Integer> missing = new HashMap<>();
         List<BetterBlockPos> outOfBounds = new ArrayList<>();
+        List<BetterBlockPos> nowhereToStand = new ArrayList<>();
         incorrectPositions.forEach(pos -> {
             BlockState state = bcc.bsi.get0(pos);
             if (state.getBlock() instanceof AirBlock) {
                 BlockState desired = bcc.getSchematic(pos.x, pos.y, pos.z, state);
                 if (desired == null) {
                     outOfBounds.add(pos);
-                } else if (containsBlockState(approxPlaceable, desired)) {
+                } else if (hasItemFor(approxPlaceable, desired)) {
                     placeable.add(pos);
                 } else {
                     missing.put(desired, 1 + missing.getOrDefault(desired, 0));
@@ -743,9 +886,20 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         List<Goal> toPlace = new ArrayList<>();
         // List.contains for every position was quadratic, and placeable is in the thousands on a big build
         Set<BetterBlockPos> placeableSet = new HashSet<>(placeable);
+        // what's above something impossible doesn't have to wait for it
+        placesToStand.forEach((pos, stand) -> {
+            if (stand.isEmpty()) {
+                placeableSet.remove(pos);
+            }
+        });
         placeable.forEach(pos -> {
             if (!placeableSet.contains(pos.below()) && !placeableSet.contains(pos.below(2))) {
-                toPlace.add(placementGoal(pos, bcc));
+                Goal goal = placementGoal(pos, bcc);
+                if (goal == null) {
+                    nowhereToStand.add(pos);
+                } else {
+                    toPlace.add(goal);
+                }
             }
         });
         sourceLiquids.forEach(pos -> toPlace.add(new GoalBlock(pos.above())));
@@ -758,6 +912,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 logDirect("Missing materials for at least:");
                 logDirect(missing.entrySet().stream()
                         .map(e -> String.format("%sx %s", e.getValue(), e.getKey()))
+                        .collect(Collectors.joining("\n")));
+            }
+            if (logMissing && !nowhereToStand.isEmpty()) {
+                logDirect("Found no way to place these the right way around:");
+                logDirect(nowhereToStand.stream()
+                        .map(p -> String.format("%s %s %s %s", p.x, p.y, p.z, bcc.getSchematic(p.x, p.y, p.z, bcc.bsi.get0(p))))
                         .collect(Collectors.joining("\n")));
             }
             if (logMissing && !flowingLiquids.isEmpty()) {
@@ -852,7 +1012,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
     }
 
+    /**
+     * @return where to go to place this block, or null if there's nowhere to place it from at the moment
+     */
     private Goal placementGoal(BlockPos pos, BuilderCalculationContext bcc) {
+        Set<BetterBlockPos> stand = placesToStand.get(new BetterBlockPos(pos));
+        if (stand != null) {
+            return stand.isEmpty() ? null : new GoalComposite(stand.stream().map(feet -> new GoalPlaceFrom(feet, pos)).toArray(Goal[]::new));
+        }
         if (!(ctx.world().getBlockState(pos).getBlock() instanceof AirBlock)) {  // TODO can this even happen?
             return new GoalPlace(pos);
         }
@@ -975,8 +1142,45 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
     }
 
+    public static class GoalPlaceFrom extends GoalBlock {
+
+        private final int placeY;
+
+        public GoalPlaceFrom(BlockPos feet, BlockPos placeAt) {
+            super(feet);
+            this.placeY = placeAt.getY();
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            // prioritize lower y coordinates, on the same scale as the other goals for placing
+            return this.placeY * 100 + super.heuristic(x, y, z);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return super.equals(o) && placeY == ((GoalPlaceFrom) o).placeY;
+        }
+
+        @Override
+        public int hashCode() {
+            return super.hashCode() * 1910811835 + placeY;
+        }
+
+        @Override
+        public String toString() {
+            return String.format(
+                    "GoalPlaceFrom{x=%s,y=%s,z=%s}",
+                    SettingsUtil.maybeCensor(x),
+                    SettingsUtil.maybeCensor(y),
+                    SettingsUtil.maybeCensor(z)
+            );
+        }
+    }
+
     @Override
     public void onLostControl() {
+        forgetPlacesToStand();
         incorrectPositions = null;
         name = null;
         schematic = null;
@@ -1035,10 +1239,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     }
 
     private static boolean sameBlockstate(BlockState first, BlockState second) {
+        return sameBlockstate(first, second, Baritone.settings().buildIgnoreDirection.value);
+    }
+
+    private static boolean sameBlockstate(BlockState first, BlockState second, boolean ignoreDirection) {
         if (first.getBlock() != second.getBlock()) {
             return false;
         }
-        boolean ignoreDirection = Baritone.settings().buildIgnoreDirection.value;
         List<String> ignoredProps = Baritone.settings().buildIgnoreProperties.value;
         if (!ignoreDirection && ignoredProps.isEmpty()) {
             return first.equals(second); // early return if no properties are being ignored
@@ -1053,9 +1260,17 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return true;
     }
 
-    private static boolean containsBlockState(Collection<BlockState> states, BlockState state) {
-        for (BlockState testee : states) {
-            if (sameBlockstate(testee, state)) {
+    /**
+     * Whether an item can become the desired block. The state we know for an item is how it'd come out if it was placed
+     * looking the way we're looking right now, so the direction says nothing about whether we have the right item.
+     */
+    private static boolean isItemFor(BlockState item, BlockState desired) {
+        return valid(item, desired, true) || sameBlockstate(item, desired, true);
+    }
+
+    private static boolean hasItemFor(Collection<BlockState> items, BlockState desired) {
+        for (BlockState item : items) {
+            if (sameBlockstate(item, desired, true)) {
                 return true;
             }
         }
