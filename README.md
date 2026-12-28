@@ -6,7 +6,7 @@
 >
 > If something breaks in this build, open an issue [here](https://github.com/Axenavi/baritone/issues), not in the official repo or its Discord. When an official 26.4 release comes out, use that one.
 
-**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-fabric-1.20.0+unofficial.26.4.1.r2.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r2.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r2/baritone-api-forge-1.20.0+unofficial.26.4.1.r2.jar) | [all files](https://github.com/Axenavi/baritone/releases)
+**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r3/baritone-api-fabric-1.20.0+unofficial.26.4.1.r3.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r3/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r3.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r3/baritone-api-forge-1.20.0+unofficial.26.4.1.r3.jar) | [all files](https://github.com/Axenavi/baritone/releases)
 
 Changes from the official `26.3` branch (December 2026):
 
@@ -17,6 +17,7 @@ Changes from the official `26.3` branch (December 2026):
 - `#mine` no longer gives up with "Unable to find any path" while it's picking up the last item
 - Building: stairs, logs and other blocks that depend on where you stand get placed from a spot where they face the right way, instead of getting stuck next to them
 - Building: if something can't be placed, it says which blocks and pauses, instead of trying forever
+- Building: the blocks it only placed to climb or bridge get removed when the build is done. If it can't get to some of them, it says where they are. Turn it off with `#buildRemoveScaffolding false`
 
 It has the same license as Baritone, [LGPL-3.0](LICENSE). Everything below is the official README.
 

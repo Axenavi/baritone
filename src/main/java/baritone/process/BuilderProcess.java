@@ -97,10 +97,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private final LongOpenHashSet correctBefore = new LongOpenHashSet(); // unlike observedCompleted, nothing gets removed from this
     private boolean lookAhead = true;
     private int stalledTicks;
+    private final BuilderScaffolding scaffolding;
+    private int cleanUps;
     public int stopAtHeight = 0;
 
     public BuilderProcess(Baritone baritone) {
         super(baritone);
+        this.scaffolding = new BuilderScaffolding(baritone);
     }
 
     @Override
@@ -164,6 +167,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         this.observedCompleted = new LongOpenHashSet();
         this.incorrectPositions = null;
         forgetPlacesToStand();
+        scaffolding.clear();
+        cleanUps = 0;
     }
 
     public void resume() {
@@ -400,6 +405,29 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return Optional.empty();
     }
 
+    /**
+     * Called when baritone places a block, no matter which process wanted it
+     */
+    public void onBlockPlaced(BlockPos pos, Block block) {
+        if (!isActive() || paused || baritone.getPathingControlManager().mostRecentInControl().orElse(null) != this) {
+            return;
+        }
+        if (!partOfBuild(pos)) {
+            scaffolding.placed(pos, block);
+        } else {
+            scaffolding.forget(pos);
+        }
+    }
+
+    private boolean partOfBuild(BlockPos pos) {
+        // what belongs to a different layer gets sorted out when we get to that layer
+        return partOfBuild(realSchematic == null ? schematic : realSchematic, origin, pos);
+    }
+
+    private boolean partOfBuild(ISchematic schematic, Vec3i origin, BlockPos pos) {
+        return schematic.inSchematic(pos.getX() - origin.getX(), pos.getY() - origin.getY(), pos.getZ() - origin.getZ(), ctx.world().getBlockState(pos));
+    }
+
     private void forgetPlacesToStand() {
         placesToStand.clear();
         triedStandingAt.clear();
@@ -565,6 +593,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         if (paused) {
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
+        if (scaffolding.isCleaningUp()) {
+            PathingCommand command = cleanUp(calcFailed, isSafeToCancel);
+            if (command != null) {
+                return command;
+            }
+        }
         if (Baritone.settings().buildInLayers.value) {
             if (realSchematic == null) {
                 realSchematic = schematic;
@@ -614,11 +648,17 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             };
         }
         BuilderCalculationContext bcc = new BuilderCalculationContext();
+        scaffolding.removeMissing(bcc.bsi);
         if (!recalc(bcc)) {
             if (Baritone.settings().buildInLayers.value && layer * Baritone.settings().layerHeight.value < stopAtHeight) {
                 logDirect("Starting layer " + layer);
                 layer++;
                 return onTick(calcFailed, isSafeToCancel, recursions + 1);
+            }
+            // if removing it somehow broke part of the build then don't keep doing that forever
+            if (Baritone.settings().buildRemoveScaffolding.value && cleanUps < 2 && scaffolding.start(bcc.bsi)) {
+                cleanUps++;
+                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
             Vec3i repeat = Baritone.settings().buildRepeat.value;
             int max = Baritone.settings().buildRepeatCount.value;
@@ -633,6 +673,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             }
             // build repeat time
             layer = 0;
+            scaffolding.clear();
+            cleanUps = 0;
             origin = new BlockPos(origin.getX(), origin.getY(), origin.getZ()).offset(repeat);
             if (!Baritone.settings().buildRepeatSneaky.value) {
                 schematic.reset();
@@ -666,13 +708,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         List<BlockState> desirableOnHotbar = new ArrayList<>();
         Optional<Placement> toPlace = searchForPlacables(bcc, desirableOnHotbar);
         if (toPlace.isPresent() && isSafeToCancel && ctx.player().onGround() && ticks <= 0) {
-            Rotation rot = toPlace.get().rot;
-            baritone.getLookBehavior().updateTarget(rot, true);
-            ctx.player().getInventory().setSelectedSlot(toPlace.get().hotbarSelection);
-            baritone.getInputOverrideHandler().setInputForceState(Input.SNEAK, true);
-            if ((ctx.isLookingAt(toPlace.get().placeAgainst) && ((BlockHitResult) ctx.objectMouseOver()).getDirection().equals(toPlace.get().side)) || ctx.playerRotations().isReallyCloseTo(rot)) {
-                baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_RIGHT, true);
-            }
+            place(toPlace.get());
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
 
@@ -731,11 +767,42 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                     return onTick(calcFailed, isSafeToCancel, recursions + 1);
                 }
                 logDirect("Unable to do it. Pausing. resume to resume, cancel to cancel");
+                if (Baritone.settings().buildRemoveScaffolding.value && scaffolding.count() > 0) {
+                    logDirect("The scaffolding stays until the build is finished");
+                }
                 paused = true;
                 return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
             }
         }
         return new PathingCommandContext(goal, PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH, bcc);
+    }
+
+    private PathingCommand cleanUp(boolean calcFailed, boolean isSafeToCancel) {
+        // these don't change while we're cleaning up, but the pathing thread might still be going when they're gone
+        ISchematic schematic = realSchematic == null ? this.schematic : realSchematic;
+        Vec3i origin = this.origin;
+        return scaffolding.onTick(calcFailed, isSafeToCancel, ticks == 5, pos -> partOfBuild(schematic, origin, pos));
+    }
+
+    /**
+     * @return whether we can place this from here. It'll take a few ticks, so keep calling this until it's there
+     */
+    boolean placeFromHere(BlockState state, BlockPos pos, BlockStateInterface bsi) {
+        Optional<Placement> placement = possibleToPlace(state, pos.getX(), pos.getY(), pos.getZ(), bsi);
+        placement.ifPresent(this::place);
+        return placement.isPresent();
+    }
+
+    private void place(Placement placement) {
+        baritone.getLookBehavior().updateTarget(placement.rot, true);
+        ctx.player().getInventory().setSelectedSlot(placement.hotbarSelection);
+        baritone.getInputOverrideHandler().setInputForceState(Input.SNEAK, true);
+        if (!ctx.player().isShiftKeyDown()) {
+            return; // takes a tick, and without it we'd open a furnace or chest instead of placing something against it
+        }
+        if ((ctx.isLookingAt(placement.placeAgainst) && ((BlockHitResult) ctx.objectMouseOver()).getDirection().equals(placement.side)) || ctx.playerRotations().isReallyCloseTo(placement.rot)) {
+            baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_RIGHT, true);
+        }
     }
 
     private boolean recalc(BuilderCalculationContext bcc) {
@@ -1181,6 +1248,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     @Override
     public void onLostControl() {
         forgetPlacesToStand();
+        scaffolding.clear();
+        cleanUps = 0;
         incorrectPositions = null;
         name = null;
         schematic = null;
@@ -1193,7 +1262,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
 
     @Override
     public String displayName0() {
-        return paused ? "Builder Paused" : "Building " + name;
+        return paused ? "Builder Paused" : (scaffolding.isCleaningUp() ? "Removing scaffolding of " : "Building ") + name;
     }
 
     @Override

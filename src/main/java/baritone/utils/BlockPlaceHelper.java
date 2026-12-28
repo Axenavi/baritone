@@ -19,9 +19,13 @@ package baritone.utils;
 
 import baritone.Baritone;
 import baritone.api.utils.IPlayerContext;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -29,11 +33,13 @@ public class BlockPlaceHelper {
     // base ticks between places caused by tick logic
     private static final int BASE_PLACE_DELAY = 1;
 
+    private final Baritone baritone;
     private final IPlayerContext ctx;
     private int rightClickTimer;
 
-    BlockPlaceHelper(IPlayerContext playerContext) {
-        this.ctx = playerContext;
+    BlockPlaceHelper(Baritone baritone) {
+        this.baritone = baritone;
+        this.ctx = baritone.getPlayerContext();
     }
 
     public void tick(boolean rightClickRequested) {
@@ -47,7 +53,16 @@ public class BlockPlaceHelper {
         }
         rightClickTimer = Baritone.settings().rightClickSpeed.value - BASE_PLACE_DELAY;
         for (InteractionHand hand : InteractionHand.values()) {
+            Item item = ctx.player().getItemInHand(hand).getItem(); // before we use up the last one
+            BlockPos clicked = ((BlockHitResult) mouseOver).getBlockPos();
+            BlockPos nextToIt = clicked.relative(((BlockHitResult) mouseOver).getDirection());
+            Block clickedBefore = ctx.world().getBlockState(clicked).getBlock();
+            Block nextToItBefore = ctx.world().getBlockState(nextToIt).getBlock();
             InteractionResult blockResult = ctx.playerController().processRightClickBlock(ctx.player(), ctx.world(), hand, (BlockHitResult) mouseOver);
+            if (item instanceof BlockItem) {
+                checkPlaced(clicked, clickedBefore, ((BlockItem) item).getBlock());
+                checkPlaced(nextToIt, nextToItBefore, ((BlockItem) item).getBlock());
+            }
             if (blockResult instanceof InteractionResult.Fail) {
                 return;
             }
@@ -58,6 +73,12 @@ public class BlockPlaceHelper {
             if (!ctx.player().getItemInHand(hand).isEmpty() && ctx.playerController().processRightClick(ctx.player(), ctx.world(), hand) == InteractionResult.SUCCESS) {
                 return;
             }
+        }
+    }
+
+    private void checkPlaced(BlockPos pos, Block before, Block block) {
+        if (before != block && ctx.world().getBlockState(pos).getBlock() == block) {
+            baritone.getBuilderProcess().onBlockPlaced(pos, block);
         }
     }
 }

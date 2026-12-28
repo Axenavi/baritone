@@ -1096,6 +1096,11 @@ public final class Settings {
     public final Setting<Boolean> buildRepeatSneaky = new Setting<>(true);
 
     /**
+     * When a build is finished, remove the blocks that were placed outside of the schematic to get to places
+     */
+    public final Setting<Boolean> buildRemoveScaffolding = new Setting<>(true);
+
+    /**
      * Allow standing above a block while mining it, in BuilderProcess
      * <p>
      * Experimental
