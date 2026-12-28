@@ -54,6 +54,9 @@ import static baritone.api.pathing.movement.ActionCosts.COST_INF;
  */
 public final class MineProcess extends BaritoneProcessHelper implements IMineProcess {
 
+    private static final int SCAN_LIMIT_GROWTH = 8;
+    private static final int MAX_SCAN_LIMIT = 32768;
+
     private BlockOptionalMetaLookup filter;
     private List<BlockPos> knownOreLocations;
     private List<BlockPos> blacklist; // inaccessible
@@ -186,6 +189,11 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         if (!locs.isEmpty()) {
             CalculationContext context = new CalculationContext(baritone);
             List<BlockPos> locs2 = prune(context, new ArrayList<>(locs), filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, droppedItemsScan());
+            if (locs2.isEmpty() && !legit && Baritone.settings().mineGoalUpdateInterval.value != 0) {
+                // everything we knew about is gone, usually because the last item is just being picked up. a goal without
+                // any positions counts as unreachable and we'd give up, so hold on until the next rescan tells what's left
+                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            }
             // can't reassign locs, gotta make a new var locs2, because we use it in a lambda right here, and variables you use in a lambda must be effectively final
             Goal goal = new GoalComposite(locs2.stream().map(loc -> coalesce(loc, locs2, context)).toArray(Goal[]::new));
             knownOreLocations = locs2;
@@ -380,20 +388,30 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         }
 
         locs = prune(ctx, locs, filter, max, blacklist, dropped);
-
-        if (!untracked.isEmpty() || (Baritone.settings().extendCacheOnThreshold.value && locs.size() < max)) {
-            locs.addAll(BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(
-                    ctx.getBaritone().getPlayerContext(),
-                    filter,
-                    max,
-                    10,
-                    32
-            )); // maxSearchRadius is NOT sq
+        boolean scan = !untracked.isEmpty() || (Baritone.settings().extendCacheOnThreshold.value && locs.size() < max);
+        locs.addAll(alreadyKnown);
+        if (!scan) {
+            return prune(ctx, locs, filter, max, blacklist, dropped);
         }
 
-        locs.addAll(alreadyKnown);
-
-        return prune(ctx, locs, filter, max, blacklist, dropped);
+        // the scanner stops at its limit without knowing which blocks we can actually mine. if the closest ones are all
+        // touching lava, blacklisted or at the wrong y level then pruning leaves nothing, even with good ones further out
+        // so as long as the scanner had more to give and we're left with next to nothing, ask it for more
+        for (int limit = max; ; limit *= SCAN_LIMIT_GROWTH) {
+            List<BlockPos> scanned = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(
+                    ctx.getBaritone().getPlayerContext(),
+                    filter,
+                    limit,
+                    10,
+                    32
+            ); // maxSearchRadius is NOT sq
+            boolean foundEverything = scanned.size() < limit;
+            scanned.addAll(locs);
+            List<BlockPos> usable = prune(ctx, scanned, filter, max, blacklist, dropped);
+            if (foundEverything || usable.size() >= Math.max(1, max / 4) || limit <= 0 || limit > MAX_SCAN_LIMIT / SCAN_LIMIT_GROWTH) {
+                return usable;
+            }
+        }
     }
 
     private boolean addNearby() {
