@@ -1276,7 +1276,7 @@ public final class ElytraBehavior implements Helper {
             motionX += lookDirection.x * speedModifier / pitchBase2;
             motionZ += lookDirection.z * speedModifier / pitchBase2;
         }
-        if (pitchRadians < 0) { // if you are looking down (below level)
+        if (pitchRadians < 0 && pitchBase2 > 0) { // if you are looking up (above level). straight up has no horizontal part, dividing by it gives NaN
             double anotherSpeedModifier = flatMotion * (double) (-Mth.sin(pitchRadians)) * 0.04;
             motionY += anotherSpeedModifier * 3.2;
             motionX -= lookDirection.x * anotherSpeedModifier / pitchBase2;
