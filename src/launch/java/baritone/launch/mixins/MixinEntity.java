@@ -22,38 +22,19 @@ import baritone.api.IBaritone;
 import baritone.api.Settings;
 import baritone.api.event.events.RotationMoveEvent;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.Fluid;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-
 @Mixin(Entity.class)
 public class MixinEntity {
-
-    @Unique
-    private static final MethodHandle CAN_START_SWIMMING = resolveCanStartSwimming();
-
-    @Unique
-    private static MethodHandle resolveCanStartSwimming() {
-        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        MethodType type = MethodType.methodType(boolean.class);
-        try {
-            return lookup.findVirtual(Entity.class, "canStartSwimming", type);
-        } catch (NoSuchMethodException e) {
-            return null; // no NeoForge or LexForge
-        } catch (IllegalAccessException e) {
-            throw new RuntimeException(e);
-        }
-    }
 
     @Shadow
     private float yRot;
@@ -95,26 +76,11 @@ public class MixinEntity {
             method = "updateSwimming",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/Entity;isUnderWater()Z"
+                    target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"
             )
     )
-    // With LexForge both redirectors will fire. The results of both calls are or-ed and
-    // we do the same in both redirects, so this is correct, albeit a bit silly.
-    @Group(name="allowSwimStart", min=1, max=2)
-    private boolean allowSwimStart(Entity self) {
-        return overrideAllowSimming(self) || self.isUnderWater();
-    }
-
-    @Redirect(
-            method = "updateSwimming",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/Entity;canStartSwimming()Z"
-            )
-    )
-    @Group(name="allowSwimStart")
-    private boolean allowSwimStartNeo(Entity self) throws Throwable {
-        return overrideAllowSimming(self) || (boolean) CAN_START_SWIMMING.invokeExact(self);
+    private boolean allowSwimStart(Entity self, TagKey<Fluid> fluid) {
+        return overrideAllowSimming(self) || self.isEyeInFluid(fluid);
     }
 
     @Unique
