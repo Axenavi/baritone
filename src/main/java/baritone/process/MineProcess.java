@@ -95,16 +95,16 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         }
         if (calcFailed) {
             if (!knownOreLocations.isEmpty() && Baritone.settings().blacklistClosestOnFailure.value) {
-                logDirect("Unable to find any path to " + filter + ", blacklisting presumably unreachable closest instance...");
+                logDirect("Unable to find any path to " + describe(filter) + ", blacklisting presumably unreachable closest instance...");
                 if (Baritone.settings().notificationOnMineFail.value) {
-                    logNotification("Unable to find any path to " + filter + ", blacklisting presumably unreachable closest instance...", true);
+                    logNotification("Unable to find any path to " + describe(filter) + ", blacklisting presumably unreachable closest instance...", true);
                 }
                 knownOreLocations.stream().min(Comparator.comparingDouble(ctx.playerFeet()::distSqr)).ifPresent(blacklist::add);
                 knownOreLocations.removeIf(blacklist::contains);
             } else {
-                logDirect("Unable to find any path to " + filter + ", canceling mine");
+                logDirect("Unable to find any path to " + describe(filter) + ", canceling mine");
                 if (Baritone.settings().notificationOnMineFail.value) {
-                    logNotification("Unable to find any path to " + filter + ", canceling mine", true);
+                    logNotification("Unable to find any path to " + describe(filter) + ", canceling mine", true);
                 }
                 cancel();
                 return null;
@@ -168,7 +168,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         for (Wanted want : wanted) {
             int have = countMined(want.blocks());
             if (have >= want.amount()) {
-                logDirect("Have " + have + " valid items");
+                logDirect("Have " + have + " of " + describe(want.blocks()));
             } else {
                 missing.add(want);
             }
@@ -181,7 +181,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
             filter = combine(missing);
             knownOreLocations = new ArrayList<>();
             justMined = new HashSet<>();
-            logDirect("Still looking for " + filter);
+            logDirect("Still looking for " + describe(filter));
             rescan(new ArrayList<>(), new CalculationContext(baritone));
         }
         return filter != null; // it's gone if there's none of the rest
@@ -203,12 +203,17 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         return new BlockOptionalMetaLookup(wanted.stream().flatMap(want -> want.blocks().blocks().stream()).toArray(BlockOptionalMeta[]::new));
     }
 
+    private static final int ROOM_FOR_DROPS = 8;
+
     private boolean startDropOff() {
         if (!Baritone.settings().mineDropOff.value || baritone.getChestProcess().getChests().all().isEmpty()) {
             return false;
         }
         List<ItemStack> items = ctx.player().getInventory().getNonEquipmentItems();
-        if (items.stream().anyMatch(ItemStack::isEmpty) || ChestProcess.slotToPutAway(items, itemsToKeep()) == -1) {
+        // no need to walk for every single one as long as they still fit on a stack that we already have
+        boolean full = items.stream().noneMatch(ItemStack::isEmpty)
+                && !filter.blocks().stream().allMatch(block -> items.stream().anyMatch(stack -> block.matches(stack) && stack.getCount() + ROOM_FOR_DROPS <= stack.getMaxStackSize()));
+        if (!full || ChestProcess.slotToPutAway(items, itemsToKeep()) == -1) {
             return false;
         }
         baritone.getChestProcess().dropOff(itemsToKeep(), this, moved -> {
@@ -293,7 +298,12 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
     @Override
     public String displayName0() {
-        return "Mine " + filter;
+        return "Mining " + describe(filter);
+    }
+
+    public static String describe(BlockOptionalMetaLookup blocks) {
+        List<String> names = blocks.blocks().stream().map(block -> block.getBlock().getName().getString()).distinct().collect(Collectors.toList());
+        return names.size() <= 4 ? String.join(", ", names) : String.join(", ", names.subList(0, 3)) + " and " + (names.size() - 3) + " more";
     }
 
     private PathingCommand updateGoal() {
@@ -369,9 +379,9 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         List<BlockPos> locs = searchWorld(context, filter, Baritone.settings().mineMaxOreLocationsCount.value, already, blacklist, dropped);
         locs.addAll(dropped);
         if (locs.isEmpty() && !Baritone.settings().exploreForBlocks.value) {
-            logDirect("No locations for " + filter + " known, cancelling");
+            logDirect("No locations for " + describe(filter) + " known, cancelling");
             if (Baritone.settings().notificationOnMineFail.value) {
-                logNotification("No locations for " + filter + " known, cancelling", true);
+                logNotification("No locations for " + describe(filter) + " known, cancelling", true);
             }
             cancel();
             return;

@@ -60,11 +60,13 @@ public class RepairCommand extends Command {
             build = builder.getLastBuild().orElseThrow(() -> new CommandInvalidStateException("I don't know what was last built here. Type repair <filename> <x> <y> <z>, with where you were standing when you built it"));
         }
         int[] problems = builder.compare(build);
-        if (problems[0] + problems[1] + problems[2] == 0) {
+        if (problems[0] + problems[1] + problems[2] + problems[3] == 0) {
             logDirect(build.name() + " is just like its schematic, nothing to repair");
             return;
         }
-        logDirect(build.name() + ": " + problems[0] + " blocks missing, " + problems[1] + " wrong" + (problems[2] > 0 ? ", " + problems[2] + " too far away to tell" : ""));
+        logDirect(build.name() + ": " + problems[0] + " missing, " + problems[1] + " wrong"
+                + (problems[3] > 0 ? ", " + problems[3] + " without water" : "")
+                + (problems[2] > 0 ? ", " + problems[2] + " too far away to tell" : ""));
         if (!onlyCheck) {
             builder.start(build, true);
         }

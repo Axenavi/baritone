@@ -52,6 +52,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Chops whole trees, picks up what they drop and plants new ones
@@ -60,6 +61,7 @@ public final class TreeProcess extends BaritoneProcessHelper {
 
     private static final int MAX_LOGS = 1024;
     private static final int SCAN_INTERVAL = 100;
+    private static final int MAX_REPLANTS = 2;
     private static final int PICK_UP_RADIUS = 20;
     private static final int WAIT_FOR_SAPLINGS = 600; // until then most of the leaves are gone
     private static final int[] FROM_BELOW = {5, 1}; // if we can't see it from far below, go closer
@@ -85,6 +87,7 @@ public final class TreeProcess extends BaritoneProcessHelper {
     private final Set<UUID> ignoredItems = new HashSet<>();
     private final Map<BlockPos, Block> toPlant = new LinkedHashMap<>();
     private final Map<BlockPos, Block> planted = new HashMap<>();
+    private final Map<BlockPos, Integer> replanted = new HashMap<>();
     private int ticksPlanting;
     private int idleTicks;
     private int chopped;
@@ -115,7 +118,7 @@ public final class TreeProcess extends BaritoneProcessHelper {
     }
 
     public void onBlockPlaced(BlockPos pos, Block block) {
-        if (active && !toPlant.containsKey(pos)) {
+        if (active && !toPlant.containsValue(block)) {
             scaffolding.placed(pos, block);
         }
     }
@@ -169,6 +172,9 @@ public final class TreeProcess extends BaritoneProcessHelper {
         if (!goals.isEmpty()) {
             idleTicks = 0;
             return new PathingCommand(new GoalComposite(goals.toArray(new Goal[0])), PathingCommandType.REVALIDATE_GOAL_AND_PATH);
+        }
+        if (scaffolding.count() > 0 && scaffolding.start(new BlockStateInterface(ctx))) {
+            return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE); // from picking things up
         }
         if (isFull()) {
             return finish("The inventory is full");
@@ -230,7 +236,7 @@ public final class TreeProcess extends BaritoneProcessHelper {
         if (keepGoing && !planted.isEmpty()) {
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
-        if (!toPlant.isEmpty() && idleTicks < WAIT_FOR_SAPLINGS || idleTicks < 40) {
+        if ((!toPlant.isEmpty() || dropsAnywhere().anyMatch(this::isOnLeaves)) && idleTicks < WAIT_FOR_SAPLINGS || idleTicks < 40) {
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL); // something might still fall down
         }
         return finish(chopped == 0 ? "No trees here" : "No trees left");
@@ -296,7 +302,16 @@ public final class TreeProcess extends BaritoneProcessHelper {
             }
             return false;
         });
-        planted.entrySet().removeIf(entry -> ctx.world().isLoaded(entry.getKey()) && ctx.world().getBlockState(entry.getKey()).getBlock() != entry.getValue());
+        planted.entrySet().removeIf(entry -> {
+            BlockPos pos = entry.getKey();
+            if (!ctx.world().isLoaded(pos) || ctx.world().getBlockState(pos).getBlock() == entry.getValue()) {
+                return false;
+            }
+            if (ctx.world().getBlockState(pos).canBeReplaced() && replanted.merge(pos, 1, Integer::sum) <= MAX_REPLANTS) {
+                toPlant.put(pos, entry.getValue()); // it didn't grow, something knocked it over
+            }
+            return true;
+        });
     }
 
     private boolean canPlant(BlockPos pos) {
@@ -342,15 +357,29 @@ public final class TreeProcess extends BaritoneProcessHelper {
     }
 
     private List<ItemEntity> drops() {
+        return dropsAnywhere().filter(item -> item.onGround() && !isOnLeaves(item)).collect(Collectors.toList());
+    }
+
+    private Stream<ItemEntity> dropsAnywhere() {
         List<ItemEntity> drops = new ArrayList<>();
         for (Entity entity : ctx.entities()) {
-            if (entity instanceof ItemEntity item && item.onGround() && !ignoredItems.contains(item.getUUID())
+            if (entity instanceof ItemEntity item && !ignoredItems.contains(item.getUUID())
                     && item.distanceToSqr(ctx.player()) <= PICK_UP_RADIUS * PICK_UP_RADIUS
                     && isFromTree(item.getItem()) && ChestProcess.hasRoomFor(ctx.player().getInventory().getNonEquipmentItems(), item.getItem())) {
                 drops.add(item);
             }
         }
-        return drops;
+        return drops.stream();
+    }
+
+    /**
+     * The leaves are going to be gone soon, so it comes down by itself and there's no need to climb up there
+     */
+    private boolean isOnLeaves(ItemEntity item) {
+        // it can lie on the edge of one, so what's right below the middle isn't enough
+        return BlockPos.betweenClosedStream(item.getBoundingBox().move(0, -0.1, 0))
+                .map(ctx.world()::getBlockState)
+                .anyMatch(below -> below.getBlock() instanceof LeavesBlock && !below.getValue(LeavesBlock.PERSISTENT));
     }
 
     private boolean isFromTree(ItemStack stack) {
@@ -441,6 +470,7 @@ public final class TreeProcess extends BaritoneProcessHelper {
         ignoredItems.clear();
         toPlant.clear();
         planted.clear();
+        replanted.clear();
         ticksSinceScan = 0;
         ticksPlanting = 0;
         idleTicks = 0;

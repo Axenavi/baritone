@@ -74,12 +74,12 @@ public class MineCommand extends Command {
         }
         BaritoneAPI.getProvider().getWorldScanner().repack(ctx);
         if (list.isEmpty()) {
-            logDirect(String.format("Mining %s", boms.toString()));
+            logDirect("Mining " + MineProcess.describe(lookup(boms)));
             baritone.getMineProcess().mine(quantity, lookup(boms));
             return;
         }
         list.add(new MineProcess.Wanted(lookup(boms), quantity));
-        logDirect("Mining " + list.stream().map(want -> want.amount() + " of " + want.blocks().blocks()).collect(Collectors.joining(", ")));
+        logDirect("Mining " + list.stream().map(want -> want.amount() + " of " + MineProcess.describe(want.blocks())).collect(Collectors.joining(", ")));
         ((Baritone) baritone).getMineProcess().mine(list);
     }
 

@@ -59,7 +59,15 @@ public class BuildCommand extends Command {
         final File file0 = args.getDatatypePost(RelativeFile.INSTANCE, schematicsDir).getAbsoluteFile();
         File file = file0;
         if (FilenameUtils.getExtension(file.getAbsolutePath()).isEmpty()) {
-            file = new File(file.getAbsolutePath() + "." + Baritone.settings().schematicFallbackExtension.value);
+            file = new File(file0.getAbsolutePath() + "." + Baritone.settings().schematicFallbackExtension.value);
+            if (!file.exists() && !file0.exists()) {
+                // it's obvious which one is meant if there's a file with that name and another ending
+                file = SchematicSystem.INSTANCE.getFileExtensions().stream()
+                        .map(extension -> new File(file0.getAbsolutePath() + "." + extension))
+                        .filter(File::exists)
+                        .findFirst()
+                        .orElse(file);
+            }
         }
         if (!file.exists()) {
             if (file0.exists()) {

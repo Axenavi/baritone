@@ -8,21 +8,47 @@
 
 **Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-fabric-1.20.0+unofficial.26.4.1.r5.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r5.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-forge-1.20.0+unofficial.26.4.1.r5.jar) | [all files](https://github.com/Axenavi/baritone/releases)
 
-Changes from the official `26.3` branch (December 2026):
+## What's new compared to the official version
 
-- Runs on Minecraft 26.4.1 with Fabric, NeoForge and Forge
-- Fixed a game crash that could happen while `#elytra` was landing
-- Forge: `#mine` now picks up what it mined when you play on a server
-- `#mine` finds ores that are further away when the closest ones can't be mined, for example because they touch lava
-- `#mine` no longer gives up with "Unable to find any path" while it's picking up the last item
-- Building: stairs, logs and other blocks that depend on where you stand get placed from a spot where they face the right way, instead of getting stuck next to them
-- Building: blocks that only fit in from one side, like an upside-down stair next to a wall, get placed before the rest of the build is in the way
-- Building: it no longer climbs or bridges on stairs, furnaces and other blocks that have to face a certain way, which could end in an endless loop
-- Building: if something can't be placed, it says which blocks and pauses, instead of trying forever
-- It uses your whole inventory: tools, blocks, seeds and the water bucket get swapped into the hotbar when they're needed, and your hotbar is put back when it's done. Turn it off with `#allowInventory false`, or only the putting back with `#restoreHotbar false`
-- It has its own menu: press `H` (you can change the key in the controls) or type `#menu` to start, pause and stop builds, see how far they are, how long they still take and which blocks are missing, and to search and change settings. Click the star next to a setting to keep it on top
+Based on the official `26.3` branch (December 2026), running on Minecraft 26.4.1 with Fabric, NeoForge and Forge.
+
+**Press `H` or type `#menu`** to open the menu. You can start, place, pause and stop builds there, see how far they are, how long they still take and which blocks are missing, and search and change all the settings. Click the star next to a setting to keep it on top.
+
+| Command | What it does |
+| --- | --- |
+| `#preview <file>` | Shows a build before it starts. Move it with the arrow keys and Page Up/Down, turn it with `R`, press Enter to build or Backspace to cancel |
+| `#repair` | Fixes only what's missing or wrong in your last build. `#repair check` just tells you what that is |
+| `#swap oak birch` | Uses other blocks than the ones in the schematic, for single blocks or a whole kind of wood |
+| `#chest` | Marks the chest you're looking at. Builds get more blocks from marked chests when they run out, and mining and farming put things into them when your inventory is full |
+| `#dropoff` | Puts away what you mined right now |
+| `#mine 64 iron 32 diamonds` | Mines a whole shopping list. `iron`, `coal` and so on stand for both kinds of their ore |
+| `#trees` | Chops whole trees and plants new ones. `#trees farm` waits for them to grow and keeps going |
+| `#recover` | Walks back to where you died and picks up your things |
+| `#queue mine 64 iron then dropoff` | Does several things one after another |
+
+**Building**
+
+- Doors, beds, double chests, repeaters, snow layers, candles, double slabs, waterlogged blocks and more get placed, set and filled the way they are in the schematic
+- Beams made of sideways logs work too: if there's nothing to place the first one against, it puts a block there and takes it away again
+- If it hasn't gotten anywhere for three minutes it pauses and tells you what's left
 - `#build` tells you which blocks you're missing, and if you don't have a pickaxe. Turn it off with `#buildMaterialsCheck false`
-- Building: the blocks it only placed to climb or bridge get removed when the build is done. If it can't get to some of them, it says where they are. Turn it off with `#buildRemoveScaffolding false`
+- Blocks that depend on where you stand, like stairs and logs, get placed from a spot where they face the right way, and before the rest of the build is in the way
+- It doesn't climb or bridge on stairs, furnaces and other blocks that have to face a certain way
+- The blocks it only placed to climb or bridge get removed when the build is done. Turn it off with `#buildRemoveScaffolding false`
+- If something can't be placed, it says which blocks and pauses, instead of trying forever
+
+**Mining**
+
+- It finishes a vein before it goes to the next one. Turn it off with `#mineFinishVeins false`
+- It finds ores that are further away when the closest ones can't be mined, for example because they touch lava
+- It no longer gives up with "Unable to find any path" while it's picking up the last item
+- Forge: it picks up what it mined when you play on a server
+
+**Everything else**
+
+- It backs off from monsters when you only have three hearts left, and carries on when you're better. Change how many with `#retreatHealth` (2 is a whole heart, 0 turns it off), or leave the game instead with `#disconnectOnLowHealth true`
+- It uses your whole inventory: tools, blocks, seeds and the water bucket get swapped into the hotbar when they're needed, and your hotbar is put back when it's done. Turn it off with `#allowInventory false`, or only the putting back with `#restoreHotbar false`
+- Fixed a game crash that could happen while `#elytra` was landing
 
 It has the same license as Baritone, [LGPL-3.0](LICENSE). Everything below is the official README.
 
