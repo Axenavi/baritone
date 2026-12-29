@@ -30,6 +30,7 @@ Based on the official `26.3` branch (December 2026), running on Minecraft 26.4.1
 
 - Doors, beds, double chests, repeaters, snow layers, candles, double slabs, waterlogged blocks and more get placed, set and filled the way they are in the schematic
 - Beams made of sideways logs work too: if there's nothing to place the first one against, it puts a block there and takes it away again
+- If it runs out of blocks to climb on, it gets more from your marked chests, or takes down its scaffolding and uses it again
 - If it hasn't gotten anywhere for three minutes it pauses and tells you what's left
 - `#build` tells you which blocks you're missing, and if you don't have a pickaxe. Turn it off with `#buildMaterialsCheck false`
 - Blocks that depend on where you stand, like stairs and logs, get placed from a spot where they face the right way, and before the rest of the build is in the way
