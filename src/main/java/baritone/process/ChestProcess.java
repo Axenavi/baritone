@@ -62,6 +62,7 @@ public final class ChestProcess extends BaritoneProcessHelper {
 
     private static final int TICKS_TO_OPEN = 60;
     private static final int TICKS_UNTIL_CONTENTS = 4;
+    private static final int MAX_TICKS_UNTIL_CONTENTS = 100;
 
     private final MarkedChests chests;
     private final Map<BlockPos, Map<Item, Integer>> seen = new HashMap<>(); // what was in there when we closed it
@@ -157,6 +158,17 @@ public final class ChestProcess extends BaritoneProcessHelper {
         return content.keySet().stream().anyMatch(wanted::containsKey) ? 0 : 2;
     }
 
+    /**
+     * @return whether it was in one of the chests the last time that we looked
+     */
+    boolean hasSeen(Item item) {
+        return chests.all().stream().anyMatch(pos -> seen.containsKey(pos) && seen.get(pos).containsKey(item));
+    }
+
+    boolean hasSeenAll() {
+        return seen.keySet().containsAll(chests.all());
+    }
+
     public boolean isWorkingFor(IBaritoneProcess process) {
         return active && owner == process;
     }
@@ -183,7 +195,9 @@ public final class ChestProcess extends BaritoneProcessHelper {
             if (ticksThere == 0) {
                 return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE); // someone opened something, that's not ours
             }
-            if (++ticksOpen > TICKS_UNTIL_CONTENTS && --cooldown <= 0) {
+            // the server sends what's inside separately, and until then it looks empty
+            boolean arrived = menu.getStateId() != 0 || ticksOpen >= MAX_TICKS_UNTIL_CONTENTS;
+            if (++ticksOpen > TICKS_UNTIL_CONTENTS && arrived && --cooldown <= 0) {
                 cooldown = Math.max(1, Baritone.settings().ticksBetweenInventoryMoves.value);
                 if (!moveNext(menu)) {
                     seen.put(current, count(menu.slots.stream().filter(slot -> !isOurs(slot)).map(Slot::getItem).toList()));

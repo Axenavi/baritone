@@ -34,6 +34,8 @@ import baritone.utils.PathingCommandContext;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.*;
@@ -84,6 +86,8 @@ final class BuilderScaffolding implements Helper {
     private static final int STALLED_TICKS = 20;
     private static final int NO_PROGRESS_TICKS = 1200; // passes three times as fast when we're already close
     private static final int CLIMB_DOWN_TICKS = 600;
+    private static final int COLLECT_TICKS = 600;
+    private static final int COLLECT_RADIUS = 16;
 
     private final Baritone baritone;
     private final IPlayerContext ctx;
@@ -100,6 +104,8 @@ final class BuilderScaffolding implements Helper {
     private BetterBlockPos hatch; // the block of the build that we're going through
     private BlockState hatchState;
     private int hatchTicks;
+    private boolean reusing; // the build isn't done, we only need the blocks for somewhere else
+    private int ticksCollecting;
 
     BuilderScaffolding(Baritone baritone) {
         this.baritone = baritone;
@@ -124,6 +130,8 @@ final class BuilderScaffolding implements Helper {
         placedThisRound.clear();
         round = null;
         hatch = null;
+        reusing = false;
+        ticksCollecting = 0;
     }
 
     int count() {
@@ -148,11 +156,21 @@ final class BuilderScaffolding implements Helper {
      * @return false if there's nothing to clean up
      */
     boolean start(BlockStateInterface bsi) {
+        return start(bsi, false);
+    }
+
+    /**
+     * @param reuse take down what we can get to and pick it up, because we've run out of blocks to climb on
+     */
+    boolean start(BlockStateInterface bsi, boolean reuse) {
         removeMissing(bsi);
         if (placed.isEmpty()) {
             return false;
         }
-        logDirect("Removing " + placed.size() + " scaffolding block" + (placed.size() == 1 ? "" : "s"));
+        String amount = placed.size() + " scaffolding block" + (placed.size() == 1 ? "" : "s");
+        logDirect(reuse ? "Ran out of blocks to climb on, taking down " + amount + " to use them again" : "Removing " + amount);
+        reusing = reuse;
+        ticksCollecting = 0;
         round = Round.LEVEL;
         skipped.clear();
         placedThisRound.clear();
@@ -173,6 +191,9 @@ final class BuilderScaffolding implements Helper {
     PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel, boolean breaking, Predicate<BlockPos> partOfBuild) {
         CleanUpContext context = new CleanUpContext(partOfBuild);
         BetterBlockPos feet = ctx.playerFeet();
+        if (ticksCollecting > 0) {
+            return collect(context, calcFailed && hadGoal);
+        }
         long before = countOld();
         removeMissing(context.bsi);
         if (countOld() < before) {
@@ -200,6 +221,10 @@ final class BuilderScaffolding implements Helper {
         }
         while (clusters.isEmpty()) {
             boolean leftForLater = !skipped.isEmpty() || (round.place && placedThisRound.stream().anyMatch(placed::containsKey));
+            if (reusing && (!leftForLater || Round.values()[round.ordinal() + 1].place)) {
+                hadGoal = false;
+                return collect(context, false);
+            }
             if (!leftForLater || round.ordinal() == Round.values().length - 1) {
                 finish();
                 return null;
@@ -241,6 +266,40 @@ final class BuilderScaffolding implements Helper {
         hadGoal = true;
         Goal goal = new GoalComposite(targets.stream().map(this::goal).toArray(Goal[]::new));
         return new PathingCommandContext(goal, PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH, context);
+    }
+
+    /**
+     * @return what to do next, or null once we have everything that we can get
+     */
+    private PathingCommand collect(CleanUpContext context, boolean calcFailed) {
+        List<Goal> drops = new ArrayList<>();
+        boolean falling = false;
+        for (Entity entity : ctx.entities()) {
+            if (entity instanceof ItemEntity item && item.distanceToSqr(ctx.player()) <= COLLECT_RADIUS * COLLECT_RADIUS
+                    && Baritone.settings().acceptableThrowawayItems.value.contains(item.getItem().getItem())
+                    && ChestProcess.hasRoomFor(ctx.player().getInventory().getNonEquipmentItems(), item.getItem())) {
+                if (item.onGround()) {
+                    drops.add(new GoalBlock(new BetterBlockPos(item.getX(), item.getY() + 0.1, item.getZ())));
+                } else {
+                    falling = true;
+                }
+            }
+        }
+        if (calcFailed || ++ticksCollecting > COLLECT_TICKS || (drops.isEmpty() && !falling && ticksCollecting > STALLED_TICKS)) {
+            // whatever is left of it gets removed at the end
+            round = null;
+            hatch = null;
+            skipped.clear();
+            placedThisRound.clear();
+            reusing = false;
+            ticksCollecting = 0;
+            return null;
+        }
+        hadGoal = !drops.isEmpty();
+        if (!hadGoal) {
+            return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+        }
+        return new PathingCommandContext(new GoalComposite(drops.toArray(new Goal[0])), PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH, context);
     }
 
     private long countOld() {
