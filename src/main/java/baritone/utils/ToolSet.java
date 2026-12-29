@@ -143,13 +143,19 @@ public class ToolSet {
         if (!Baritone.settings().autoTool.value && pathingCalculation) {
             return player.getInventory().getSelectedSlot();
         }
+        return getBestSlot(b, preferSilkTouch, Baritone.settings().allowInventory.value ? 36 : 9);
+    }
 
+    /**
+     * @param slots how many slots of the inventory to look at, the hotbar comes first
+     */
+    public int getBestSlot(Block b, boolean preferSilkTouch, int slots) {
         int best = 0;
         double highestSpeed = Double.NEGATIVE_INFINITY;
         int lowestCost = Integer.MIN_VALUE;
         boolean bestSilkTouch = false;
         BlockState blockState = b.defaultBlockState();
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < slots; i++) {
             ItemStack itemStack = player.getInventory().getItem(i);
             if (!Baritone.settings().useSwordToMine.value && itemStack.is(ItemTags.SWORDS)) {
                 continue;
@@ -167,7 +173,8 @@ public class ToolSet {
                 bestSilkTouch = silkTouch;
             } else if (speed == highestSpeed) {
                 int cost = getMaterialCost(itemStack);
-                if ((cost < lowestCost && (silkTouch || !bestSilkTouch)) ||
+                // not worth swapping something in just because it costs less
+                if ((i < 9 && cost < lowestCost && (silkTouch || !bestSilkTouch)) ||
                         (preferSilkTouch && !bestSilkTouch && silkTouch)) {
                     highestSpeed = speed;
                     best = i;

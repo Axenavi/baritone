@@ -52,6 +52,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.OptionalInt;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -679,7 +680,13 @@ public interface MovementHelper extends ActionCosts, Helper {
      */
     static void switchToBestToolFor(IPlayerContext ctx, BlockState b, ToolSet ts, boolean preferSilkTouch) {
         if (Baritone.settings().autoTool.value && !Baritone.settings().assumeExternalAutoTool.value) {
-            ctx.player().getInventory().setSelectedSlot(ts.getBestSlot(b.getBlock(), preferSilkTouch));
+            int slot = ts.getBestSlot(b.getBlock(), preferSilkTouch);
+            if (slot >= 9) {
+                IBaritone baritone = BaritoneAPI.getProvider().getBaritoneForPlayer(ctx.player());
+                OptionalInt hotbar = baritone == null ? OptionalInt.empty() : ((Baritone) baritone).getInventoryBehavior().bringToHotbar(slot);
+                slot = hotbar.isPresent() ? hotbar.getAsInt() : ts.getBestSlot(b.getBlock(), preferSilkTouch, 9);
+            }
+            ctx.player().getInventory().setSelectedSlot(slot);
         }
     }
 

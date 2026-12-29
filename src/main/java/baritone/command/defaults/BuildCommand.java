@@ -46,6 +46,16 @@ public class BuildCommand extends Command {
 
     @Override
     public void execute(String label, IArgConsumer args) throws CommandException {
+        File file = findSchematic(args, schematicsDir);
+        BetterBlockPos buildOrigin = findOrigin(args, ctx.playerFeet());
+        boolean success = baritone.getBuilderProcess().build(file.getName(), file, buildOrigin);
+        if (!success) {
+            throw new CommandInvalidStateException("Couldn't load the schematic. Either your schematic is corrupt or this is a bug.");
+        }
+        logDirect(String.format("Successfully loaded schematic for building\nOrigin: %s", buildOrigin));
+    }
+
+    static File findSchematic(IArgConsumer args, File schematicsDir) throws CommandException {
         final File file0 = args.getDatatypePost(RelativeFile.INSTANCE, schematicsDir).getAbsoluteFile();
         File file = file0;
         if (FilenameUtils.getExtension(file.getAbsolutePath()).isEmpty()) {
@@ -69,20 +79,16 @@ public class BuildCommand extends Command {
                     formats
             ));
         }
-        BetterBlockPos origin = ctx.playerFeet();
-        BetterBlockPos buildOrigin;
+        return file;
+    }
+
+    static BetterBlockPos findOrigin(IArgConsumer args, BetterBlockPos feet) throws CommandException {
         if (args.hasAny()) {
             args.requireMax(3);
-            buildOrigin = args.getDatatypePost(RelativeBlockPos.INSTANCE, origin);
-        } else {
-            args.requireMax(0);
-            buildOrigin = origin;
+            return args.getDatatypePost(RelativeBlockPos.INSTANCE, feet);
         }
-        boolean success = baritone.getBuilderProcess().build(file.getName(), file, buildOrigin);
-        if (!success) {
-            throw new CommandInvalidStateException("Couldn't load the schematic. Either your schematic is corrupt or this is a bug.");
-        }
-        logDirect(String.format("Successfully loaded schematic for building\nOrigin: %s", buildOrigin));
+        args.requireMax(0);
+        return feet;
     }
 
     @Override

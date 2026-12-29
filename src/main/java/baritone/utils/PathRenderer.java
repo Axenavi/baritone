@@ -89,6 +89,8 @@ public final class PathRenderer implements IRenderer {
             return;
         }
 
+        behavior.baritone.getBuildPreview().render(event);
+
         if (goal != null && settings.renderGoal.value) {
             drawGoal(event.getModelViewStack(), ctx, goal, partialTicks, settings.colorGoalBox.value);
         }

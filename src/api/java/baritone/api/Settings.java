@@ -88,9 +88,51 @@ public final class Settings {
     public final Setting<Boolean> allowPlaceInFluidsFlow = new Setting<>(true);
 
     /**
-     * Allow Baritone to move items in your inventory to your hotbar
+     * Allow Baritone to use tools, blocks and everything else it needs from your whole inventory. They get swapped with
+     * whatever hasn't been used for the longest time on your hotbar. If this is off, it only uses what's on the hotbar.
      */
-    public final Setting<Boolean> allowInventory = new Setting<>(false);
+    public final Setting<Boolean> allowInventory = new Setting<>(true);
+
+    /**
+     * Put the hotbar back the way it was once Baritone is done, if it swapped something because of {@link #allowInventory}
+     */
+    public final Setting<Boolean> restoreHotbar = new Setting<>(true);
+
+    /**
+     * When a build starts, say which materials are missing and whether there's no pickaxe. It starts either way
+     */
+    public final Setting<Boolean> buildMaterialsCheck = new Setting<>(true);
+
+    /**
+     * When a build runs out of blocks, get more from the chests that were marked with the chest command
+     */
+    public final Setting<Boolean> buildRestock = new Setting<>(true);
+
+    /**
+     * When the inventory is full while mining, put what was mined into the chests that were marked with the chest command
+     */
+    public final Setting<Boolean> mineDropOff = new Setting<>(true);
+
+    /**
+     * Mine all of an ore vein before going to the next one, even if that one is closer
+     */
+    public final Setting<Boolean> mineFinishVeins = new Setting<>(true);
+
+    /**
+     * Stop what we're doing and get away from monsters when we only have this much health left, and carry on when it's
+     * better. 2 is a whole heart, 0 turns it off.
+     */
+    public final Setting<Integer> retreatHealth = new Setting<>(6);
+
+    /**
+     * Leave the server or world instead of backing off when the health is as low as retreatHealth
+     */
+    public final Setting<Boolean> disconnectOnLowHealth = new Setting<>(false);
+
+    /**
+     * The settings that are at the top of the list in the Baritone screen. Click the star next to a setting to add it
+     */
+    public final Setting<List<String>> favoriteSettings = new Setting<>(new ArrayList<>());
 
     /**
      * Wait this many ticks between InventoryBehavior moving inventory items

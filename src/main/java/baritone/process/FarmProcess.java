@@ -51,6 +51,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -59,6 +60,7 @@ public final class FarmProcess extends BaritoneProcessHelper implements IFarmPro
     private boolean active;
 
     private List<BlockPos> locations;
+    private Map<Item, Integer> itemsBefore;
     private int tickCount;
 
     private int range;
@@ -111,6 +113,7 @@ public final class FarmProcess extends BaritoneProcessHelper implements IFarmPro
         this.range = range;
         active = true;
         locations = null;
+        itemsBefore = ChestProcess.count(ctx.player().getInventory().getNonEquipmentItems());
     }
 
     private enum Harvest {
@@ -210,6 +213,16 @@ public final class FarmProcess extends BaritoneProcessHelper implements IFarmPro
             Baritone.getExecutor().execute(() -> locations = BaritoneAPI.getProvider().getWorldScanner().scanChunkRadius(ctx, scan, Baritone.settings().farmMaxScanSize.value, 10, 10));
         }
         if (locations == null) {
+            return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+        }
+        Map<Item, Integer> kept = ChestProcess.keepAtLeast(itemsBefore);
+        FARMLAND_PLANTABLE.forEach(item -> kept.merge(item, 64, Math::max));
+        kept.merge(Items.NETHER_WART, 64, Math::max);
+        kept.merge(Items.COCOA_BEANS, 64, Math::max);
+        if (baritone.getChestProcess().dropOffIfFull(kept, this, () -> {
+            logDirect("The inventory is full and none of the marked chests took anything");
+            onLostControl();
+        })) {
             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
         }
         if (Baritone.settings().farmUsingSelection.value) {

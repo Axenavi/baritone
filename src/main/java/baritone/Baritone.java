@@ -95,6 +95,12 @@ public class Baritone implements IBaritone {
     private final ExploreProcess exploreProcess;
     private final FarmProcess farmProcess;
     private final InventoryPauserProcess inventoryPauserProcess;
+    private final ChestProcess chestProcess;
+    private final BuildPreview buildPreview;
+    private final TreeProcess treeProcess;
+    private final RecoverProcess recoverProcess;
+    private final JobQueue jobQueue;
+    private boolean doingSomething;
     private final IElytraProcess elytraProcess;
 
     private final PathingControlManager pathingControlManager;
@@ -138,6 +144,12 @@ public class Baritone implements IBaritone {
             this.exploreProcess          = this.registerProcess(ExploreProcess::new);
             this.farmProcess             = this.registerProcess(FarmProcess::new);
             this.inventoryPauserProcess  = this.registerProcess(InventoryPauserProcess::new);
+            this.chestProcess            = this.registerProcess(ChestProcess::new);
+            this.buildPreview            = new BuildPreview(this);
+            this.treeProcess             = this.registerProcess(TreeProcess::new);
+            this.recoverProcess          = this.registerProcess(RecoverProcess::new);
+            this.jobQueue                = this.registerProcess(JobQueue::new);
+            this.registerProcess(RetreatProcess::new);
             this.elytraProcess           = this.registerProcess(ElytraProcess::create);
             this.registerProcess(BackfillProcess::new);
         }
@@ -220,6 +232,37 @@ public class Baritone implements IBaritone {
     @Override
     public FarmProcess getFarmProcess() {
         return this.farmProcess;
+    }
+
+    public ChestProcess getChestProcess() {
+        return this.chestProcess;
+    }
+
+    public BuildPreview getBuildPreview() {
+        return this.buildPreview;
+    }
+
+    public TreeProcess getTreeProcess() {
+        return this.treeProcess;
+    }
+
+    public RecoverProcess getRecoverProcess() {
+        return this.recoverProcess;
+    }
+
+    public JobQueue getJobQueue() {
+        return this.jobQueue;
+    }
+
+    /**
+     * @return whether anything was in control in the last tick, even if it's only waiting
+     */
+    public boolean isDoingSomething() {
+        return this.doingSomething;
+    }
+
+    public void setDoingSomething(boolean doingSomething) {
+        this.doingSomething = doingSomething;
     }
 
     public InventoryPauserProcess getInventoryPauserProcess() {

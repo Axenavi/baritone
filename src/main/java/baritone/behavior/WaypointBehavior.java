@@ -66,24 +66,19 @@ public class WaypointBehavior extends Behavior {
 
     @Override
     public void onPlayerDeath() {
+        baritone.getRecoverProcess().died();
         if (!Baritone.settings().doDeathWaypoints.value)
             return;
         Waypoint deathWaypoint = new Waypoint("death", Waypoint.Tag.DEATH, ctx.playerFeet());
         baritone.getWorldProvider().getCurrentWorld().getWaypoints().addWaypoint(deathWaypoint);
-        MutableComponent component = Component.literal("Death position saved.");
+        MutableComponent component = Component.literal("Death position saved. Click here or type recover to walk back and get your things");
         component.setStyle(component.getStyle()
                 .withColor(ChatFormatting.WHITE)
                 .withHoverEvent(new HoverEvent.ShowText(
-                        Component.literal("Click to goto death")
+                        Component.literal("Click to walk back")
                 ))
                 .withClickEvent(new ClickEvent.RunCommand(
-                        String.format(
-                                "%s%s goto %s @ %d",
-                                FORCE_COMMAND_PREFIX,
-                                "wp",
-                                deathWaypoint.getTag().getName(),
-                                deathWaypoint.getCreationTimestamp()
-                        )
+                        FORCE_COMMAND_PREFIX + "recover"
                 )));
         Helper.HELPER.logDirect(component);
     }

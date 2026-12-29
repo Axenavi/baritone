@@ -20,45 +20,54 @@ package baritone.behavior;
 import baritone.Baritone;
 import baritone.api.event.events.TickEvent;
 import baritone.api.utils.Helper;
-import baritone.utils.ToolSet;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.OptionalInt;
-import java.util.Random;
+import java.util.function.BiPredicate;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 public final class InventoryBehavior extends Behavior implements Helper {
 
     int ticksSinceLastInventoryMove;
     int[] lastTickRequestedMove; // not everything asks every tick, so remember the request while coming to a halt
-
+    private final long[] lastUsed = new long[9]; // for each hotbar slot
+    private long now;
+    private int[] cameFrom; // for each slot, where what's in there was before we started swapping. null if we didn't
+    private final Item[] hotbarBefore = new Item[9];
+    private int idleTicks;
     public InventoryBehavior(Baritone baritone) {
         super(baritone);
     }
 
     @Override
     public void onTick(TickEvent event) {
-        if (!Baritone.settings().allowInventory.value) {
+        if (event.getType() == TickEvent.Type.OUT) {
+            lastTickRequestedMove = null;
+            cameFrom = null;
             return;
         }
-        if (event.getType() == TickEvent.Type.OUT) {
+        lastUsed[ctx.player().getInventory().getSelectedSlot()] = ++now;
+        boolean busy = baritone.getPathingBehavior().isPathing()
+                || baritone.getPathingControlManager().mostRecentInControl().filter(process -> !process.isTemporary()).isPresent();
+        idleTicks = busy ? 0 : idleTicks + 1;
+        if (!Baritone.settings().allowInventory.value) {
             return;
         }
         if (ctx.player().containerMenu != ctx.player().inventoryMenu) {
@@ -66,19 +75,67 @@ public final class InventoryBehavior extends Behavior implements Helper {
             return;
         }
         ticksSinceLastInventoryMove++;
-        if (baritone.getPathingBehavior().isPathing()) {
-            if (firstValidThrowaway() >= 9) { // aka there are none on the hotbar, but there are some in main inventory
-                requestSwapWithHotBar(firstValidThrowaway(), 8);
-            }
-            int pick = bestToolAgainst(Blocks.STONE);
-            if (pick >= 9) {
-                requestSwapWithHotBar(pick, 0);
+        if (idleTicks > 20 && cameFrom != null) {
+            restoreHotbar();
+            return;
+        }
+        // everything else gets swapped in once it's needed, but we can't come to a halt in the middle of a jump
+        if (Baritone.settings().inventoryMoveOnlyIfStationary.value && baritone.getPathingBehavior().isPathing()) {
+            int throwaway = firstValidThrowaway();
+            if (throwaway >= 9) { // aka there are none on the hotbar, but there are some in main inventory
+                bringToHotbar(throwaway);
             }
         }
         if (lastTickRequestedMove != null) {
             logDebug("Remembering to move " + lastTickRequestedMove[0] + " " + lastTickRequestedMove[1] + " from a previous tick");
             requestSwapWithHotBar(lastTickRequestedMove[0], lastTickRequestedMove[1]);
         }
+    }
+
+    private void restoreHotbar() {
+        if (!ctx.player().inventoryMenu.getCarried().isEmpty()) {
+            return; // someone is sorting their inventory right now
+        }
+        NonNullList<ItemStack> items = ctx.player().getInventory().getNonEquipmentItems();
+        // if it's used up or was moved by hand then leave that slot alone
+        int[] swap = Baritone.settings().restoreHotbar.value ? nextSwapBack(cameFrom, (slot, hotbar) -> items.get(slot).getItem() == hotbarBefore[hotbar]) : null;
+        if (swap == null) {
+            cameFrom = null;
+            lastTickRequestedMove = null;
+        } else {
+            requestSwapWithHotBar(swap[0], swap[1]);
+        }
+    }
+
+    /**
+     * @param cameFrom   for each slot, where its content was originally
+     * @param stillThere whether the first slot still has what was originally in the second one
+     * @return which slot to swap with which hotbar slot next, or null if everything is where it should be
+     */
+    static int[] nextSwapBack(int[] cameFrom, BiPredicate<Integer, Integer> stillThere) {
+        for (int hotbar = 0; hotbar < 9; hotbar++) {
+            if (cameFrom[hotbar] == hotbar) {
+                continue;
+            }
+            for (int slot = 0; slot < cameFrom.length; slot++) {
+                if (cameFrom[slot] == hotbar && stillThere.test(slot, hotbar)) {
+                    return new int[]{slot, hotbar};
+                }
+            }
+        }
+        return null;
+    }
+
+    private void rememberSwap(int inInventory, int inHotbar) {
+        if (cameFrom == null) {
+            cameFrom = IntStream.range(0, 36).toArray();
+            for (int i = 0; i < 9; i++) {
+                hotbarBefore[i] = ctx.player().getInventory().getNonEquipmentItems().get(i).getItem();
+            }
+        }
+        int from = cameFrom[inInventory];
+        cameFrom[inInventory] = cameFrom[inHotbar];
+        cameFrom[inHotbar] = from;
     }
 
     public boolean attemptToPutOnHotbar(int inMainInvy, Predicate<Integer> disallowedHotbar) {
@@ -92,27 +149,55 @@ public final class InventoryBehavior extends Behavior implements Helper {
     }
 
     public OptionalInt getTempHotbarSlot(Predicate<Integer> disallowedHotbar) {
-        // we're using 0 and 8 for pickaxe and throwaway
-        ArrayList<Integer> candidates = new ArrayList<>();
-        for (int i = 1; i < 8; i++) {
-            if (ctx.player().getInventory().getNonEquipmentItems().get(i).isEmpty() && !disallowedHotbar.test(i)) {
-                candidates.add(i);
+        return slotToSwapOut(slot -> ctx.player().getInventory().getNonEquipmentItems().get(slot).isEmpty(), lastUsed, disallowedHotbar);
+    }
+
+    /**
+     * @return an empty slot if there is one, otherwise the one that hasn't been used for the longest time
+     */
+    static OptionalInt slotToSwapOut(IntPredicate empty, long[] lastUsed, Predicate<Integer> disallowed) {
+        int best = -1;
+        for (int i = 0; i < lastUsed.length; i++) {
+            if (disallowed.test(i)) {
+                continue;
+            }
+            if (empty.test(i)) {
+                return OptionalInt.of(i);
+            }
+            if (best == -1 || lastUsed[i] < lastUsed[best]) {
+                best = i;
             }
         }
-        if (candidates.isEmpty()) {
-            for (int i = 1; i < 8; i++) {
-                if (!disallowedHotbar.test(i)) {
-                    candidates.add(i);
-                }
-            }
+        return best == -1 ? OptionalInt.empty() : OptionalInt.of(best);
+    }
+
+    /**
+     * @param slot anywhere in the inventory
+     * @return where it is on the hotbar now, or empty if it can't be moved there yet
+     */
+    public OptionalInt bringToHotbar(int slot) {
+        if (slot < 9) {
+            return OptionalInt.of(slot);
         }
-        if (candidates.isEmpty()) {
+        OptionalInt destination = getTempHotbarSlot(i -> false);
+        if (!destination.isPresent() || !requestSwapWithHotBar(slot, destination.getAsInt())) {
             return OptionalInt.empty();
         }
-        return OptionalInt.of(candidates.get(new Random().nextInt(candidates.size())));
+        return destination;
+    }
+
+    /**
+     * Whether something in this slot can be in our hand right away, even while we're falling
+     */
+    public static boolean isWithinReach(int slot) {
+        return Inventory.isHotbarSlot(slot)
+                || (slot >= 9 && slot < 36 && Baritone.settings().allowInventory.value && !Baritone.settings().inventoryMoveOnlyIfStationary.value);
     }
 
     private boolean requestSwapWithHotBar(int inInventory, int inHotbar) {
+        if (ctx.player().containerMenu != ctx.player().inventoryMenu) {
+            return false; // the server ignores it while there's a chest or something open
+        }
         lastTickRequestedMove = new int[]{inInventory, inHotbar};
         if (ticksSinceLastInventoryMove < Baritone.settings().ticksBetweenInventoryMoves.value) {
             logDebug("Inventory move requested but delaying " + ticksSinceLastInventoryMove + " " + Baritone.settings().ticksBetweenInventoryMoves.value);
@@ -122,9 +207,11 @@ public final class InventoryBehavior extends Behavior implements Helper {
             logDebug("Inventory move requested but delaying until stationary");
             return false;
         }
+        rememberSwap(inInventory, inHotbar);
         ctx.playerController().windowClick(ctx.player().inventoryMenu.containerId, inInventory < 9 ? inInventory + 36 : inInventory, inHotbar, ContainerInput.SWAP, ctx.player());
         ticksSinceLastInventoryMove = 0;
         lastTickRequestedMove = null;
+        lastUsed[inHotbar] = ++now;
         return true;
     }
 
@@ -138,27 +225,14 @@ public final class InventoryBehavior extends Behavior implements Helper {
         return -1;
     }
 
-    private int bestToolAgainst(Block against) {
-        NonNullList<ItemStack> invy = ctx.player().getInventory().getNonEquipmentItems();
-        int bestInd = -1;
-        double bestSpeed = -1;
-        for (int i = 0; i < invy.size(); i++) {
-            ItemStack stack = invy.get(i);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            if (Baritone.settings().itemSaver.value && (stack.getDamageValue() + Baritone.settings().itemSaverThreshold.value) >= stack.getMaxDamage() && stack.getMaxDamage() > 1) {
-                continue;
-            }
-            if (stack.getItem().components().has(DataComponents.TOOL)) {
-                double speed = ToolSet.calculateSpeedVsBlock(stack, against.defaultBlockState()); // takes into account enchants
-                if (speed > bestSpeed) {
-                    bestSpeed = speed;
-                    bestInd = i;
-                }
+    private void selectNothingToPlace() {
+        // what we asked for isn't there yet, so at least don't place whatever we happen to be holding
+        for (int i = 0; i < 9; i++) {
+            if (!(ctx.player().getInventory().getNonEquipmentItems().get(i).getItem() instanceof BlockItem)) {
+                ctx.player().getInventory().setSelectedSlot(i);
+                return;
             }
         }
-        return bestInd;
     }
 
     public boolean hasGenericThrowaway() {
@@ -228,8 +302,12 @@ public final class InventoryBehavior extends Behavior implements Helper {
             for (int i = 9; i < 36; i++) {
                 if (desired.test(inv.get(i))) {
                     if (select) {
-                        requestSwapWithHotBar(i, 7);
-                        p.getInventory().setSelectedSlot(7);
+                        OptionalInt slot = bringToHotbar(i);
+                        if (slot.isPresent()) {
+                            p.getInventory().setSelectedSlot(slot.getAsInt());
+                        } else {
+                            selectNothingToPlace();
+                        }
                     }
                     return true;
                 }

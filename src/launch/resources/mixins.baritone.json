@@ -8,6 +8,7 @@
     "defaultRequire": 1
   },
   "client": [
+    "MixinBlockItem",
     "MixinBlockStateBase",
     "MixinChunkArray",
     "MixinClientChunkProvider",
@@ -18,11 +19,13 @@
     "MixinEntityRenderManager",
     "MixinFireworkRocketEntity",
     "MixinItemStack",
+    "MixinKeyboardHandler",
     "MixinLivingEntity",
     "MixinLootContextBuilder",
     "MixinLootTable",
     "MixinMinecraft",
     "MixinNetworkManager",
+    "MixinOptions",
     "MixinPalettedContainer",
     "MixinPalettedContainer$Data",
     "MixinPlayer",

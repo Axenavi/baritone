@@ -6,7 +6,7 @@
 >
 > If something breaks in this build, open an issue [here](https://github.com/Axenavi/baritone/issues), not in the official repo or its Discord. When an official 26.4 release comes out, use that one.
 
-**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r4/baritone-api-fabric-1.20.0+unofficial.26.4.1.r4.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r4/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r4.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r4/baritone-api-forge-1.20.0+unofficial.26.4.1.r4.jar) | [all files](https://github.com/Axenavi/baritone/releases)
+**Download for 26.4.1:** [Fabric](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-fabric-1.20.0+unofficial.26.4.1.r5.jar) | [NeoForge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-neoforge-1.20.0+unofficial.26.4.1.r5.jar) | [Forge](https://github.com/Axenavi/baritone/releases/download/v1.20.0+unofficial.26.4.1.r5/baritone-api-forge-1.20.0+unofficial.26.4.1.r5.jar) | [all files](https://github.com/Axenavi/baritone/releases)
 
 Changes from the official `26.3` branch (December 2026):
 
@@ -19,6 +19,9 @@ Changes from the official `26.3` branch (December 2026):
 - Building: blocks that only fit in from one side, like an upside-down stair next to a wall, get placed before the rest of the build is in the way
 - Building: it no longer climbs or bridges on stairs, furnaces and other blocks that have to face a certain way, which could end in an endless loop
 - Building: if something can't be placed, it says which blocks and pauses, instead of trying forever
+- It uses your whole inventory: tools, blocks, seeds and the water bucket get swapped into the hotbar when they're needed, and your hotbar is put back when it's done. Turn it off with `#allowInventory false`, or only the putting back with `#restoreHotbar false`
+- It has its own menu: press `H` (you can change the key in the controls) or type `#menu` to start, pause and stop builds, see how far they are, how long they still take and which blocks are missing, and to search and change settings. Click the star next to a setting to keep it on top
+- `#build` tells you which blocks you're missing, and if you don't have a pickaxe. Turn it off with `#buildMaterialsCheck false`
 - Building: the blocks it only placed to climb or bridge get removed when the build is done. If it can't get to some of them, it says where they are. Turn it off with `#buildRemoveScaffolding false`
 
 It has the same license as Baritone, [LGPL-3.0](LICENSE). Everything below is the official README.

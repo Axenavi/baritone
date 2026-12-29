@@ -38,6 +38,7 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.AABB;
@@ -115,6 +116,18 @@ public interface IRenderer {
                     .withTexture("Sampler0", identifier)
                     .sortOnUpload()
                     .createRenderSetup())
+    );
+
+    RenderType GHOST_BLOCKS = ((IRenderType) RenderTypes.lines()).createRenderType(
+            "renderType/baritone_ghost_blocks",
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+                    .withLocation("pipeline/baritone_ghost_blocks")
+                    .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+                    .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+                    .withCull(true)
+                    .build())
+                    .withTexture("Sampler0", TextureAtlas.LOCATION_BLOCKS)
+                    .createRenderSetup()
     );
 
     StagedVertexBuffer.Draw[] draw = {null};

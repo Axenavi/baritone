@@ -17,6 +17,8 @@
 
 package baritone.pathing.movement.movements;
 
+import baritone.Baritone;
+import baritone.behavior.InventoryBehavior;
 import baritone.api.IBaritone;
 import baritone.api.pathing.movement.MovementStatus;
 import baritone.api.utils.BetterBlockPos;
@@ -44,6 +46,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.WaterFluid;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.OptionalInt;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -102,12 +105,15 @@ public class MovementFall extends Movement {
 
         boolean isWater = destState.getFluidState().getType() instanceof WaterFluid;
         if (!isWater && willPlaceBucket() && !playerFeet.equals(dest)) {
-            if (!Inventory.isHotbarSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER)) || ctx.world().dimension() == Level.NETHER) {
+            int bucket = ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER);
+            if (!InventoryBehavior.isWithinReach(bucket) || ctx.world().dimension() == Level.NETHER) {
                 return state.setStatus(MovementStatus.UNREACHABLE);
             }
+            // get it ready before we need it
+            OptionalInt hotbar = ((Baritone) baritone).getInventoryBehavior().bringToHotbar(bucket);
 
-            if (ctx.player().position().y - dest.getY() < ctx.playerController().getBlockReachDistance() && !ctx.player().onGround()) {
-                ctx.player().getInventory().setSelectedSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER));
+            if (ctx.player().position().y - dest.getY() < ctx.playerController().getBlockReachDistance() && !ctx.player().onGround() && hotbar.isPresent()) {
+                ctx.player().getInventory().setSelectedSlot(hotbar.getAsInt());
 
                 targetRotation = new Rotation(toDest.getYaw(), 90.0F);
 

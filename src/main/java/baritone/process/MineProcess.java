@@ -35,6 +35,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.AirBlock;
 import net.minecraft.world.level.block.Block;
@@ -63,8 +64,16 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private Map<BlockPos, Long> anticipatedDrops;
     private BlockPos branchPoint;
     private GoalRunAway branchPointRunaway;
-    private int desiredQuantity;
+    private List<Wanted> wanted = Collections.emptyList(); // empty if we keep going until there's nothing left
+    private final Map<Item, Integer> delivered = new HashMap<>(); // these count too, even though we don't have them anymore
+    private Map<Item, Integer> itemsBefore; // what we had when we last started mining
+    private Set<BlockPos> justMined = new HashSet<>(); // as long as there's more of the same vein
     private int tickCount;
+
+    /**
+     * @param amount how many of what these blocks drop
+     */
+    public record Wanted(BlockOptionalMetaLookup blocks, int amount) {}
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -77,15 +86,12 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
     @Override
     public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
-        if (desiredQuantity > 0) {
-            int curr = ctx.player().getInventory().getNonEquipmentItems().stream()
-                    .filter(stack -> filter.has(stack))
-                    .mapToInt(ItemStack::getCount).sum();
-            if (curr >= desiredQuantity) {
-                logDirect("Have " + curr + " valid items");
-                cancel();
-                return null;
-            }
+        if (!wanted.isEmpty() && !stillWanted()) {
+            cancel();
+            return null;
+        }
+        if (isSafeToCancel && startDropOff()) {
+            return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
         if (calcFailed) {
             if (!knownOreLocations.isEmpty() && Baritone.settings().blacklistClosestOnFailure.value) {
@@ -106,6 +112,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         }
 
         updateLoucaSystem();
+        rememberMined();
         int mineGoalUpdateInterval = Baritone.settings().mineGoalUpdateInterval.value;
         List<BlockPos> curr = new ArrayList<>(knownOreLocations);
         // rescan does nothing in legit mode, so don't copy the chunk provider and spin up a thread for it to do nothing
@@ -151,6 +158,83 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     }
 
 
+    /**
+     * Stops looking for what we have enough of
+     *
+     * @return false if that's everything
+     */
+    private boolean stillWanted() {
+        List<Wanted> missing = new ArrayList<>();
+        for (Wanted want : wanted) {
+            int have = countMined(want.blocks());
+            if (have >= want.amount()) {
+                logDirect("Have " + have + " valid items");
+            } else {
+                missing.add(want);
+            }
+        }
+        if (missing.isEmpty()) {
+            return false;
+        }
+        if (missing.size() < wanted.size()) {
+            wanted = missing;
+            filter = combine(missing);
+            knownOreLocations = new ArrayList<>();
+            justMined = new HashSet<>();
+            logDirect("Still looking for " + filter);
+            rescan(new ArrayList<>(), new CalculationContext(baritone));
+        }
+        return filter != null; // it's gone if there's none of the rest
+    }
+
+    private int countMined(BlockOptionalMetaLookup blocks) {
+        int have = ctx.player().getInventory().getNonEquipmentItems().stream()
+                .filter(blocks::has)
+                .mapToInt(ItemStack::getCount).sum();
+        for (Map.Entry<Item, Integer> e : delivered.entrySet()) {
+            if (blocks.has(new ItemStack(e.getKey()))) {
+                have += e.getValue();
+            }
+        }
+        return have;
+    }
+
+    private static BlockOptionalMetaLookup combine(List<Wanted> wanted) {
+        return new BlockOptionalMetaLookup(wanted.stream().flatMap(want -> want.blocks().blocks().stream()).toArray(BlockOptionalMeta[]::new));
+    }
+
+    private boolean startDropOff() {
+        if (!Baritone.settings().mineDropOff.value || baritone.getChestProcess().getChests().all().isEmpty()) {
+            return false;
+        }
+        List<ItemStack> items = ctx.player().getInventory().getNonEquipmentItems();
+        if (items.stream().anyMatch(ItemStack::isEmpty) || ChestProcess.slotToPutAway(items, itemsToKeep()) == -1) {
+            return false;
+        }
+        baritone.getChestProcess().dropOff(itemsToKeep(), this, moved -> {
+            if (!isActive()) {
+                return;
+            }
+            if (moved.isEmpty()) {
+                logDirect("The inventory is full and none of the marked chests took anything, canceling mine");
+                cancel();
+                return;
+            }
+            moved.forEach((item, amount) -> delivered.merge(item, amount, Integer::sum));
+        });
+        return true;
+    }
+
+    /**
+     * @return how many of each item stay with us when we put things into a chest
+     */
+    public Map<Item, Integer> itemsToKeep() {
+        if (itemsBefore != null) {
+            return ChestProcess.keepAtLeast(itemsBefore);
+        }
+        return ChestProcess.keepAtLeast(ChestProcess.count(ctx.player().getInventory().getNonEquipmentItems().subList(0, 9)));
+    }
+
     private void updateLoucaSystem() {
         Map<BlockPos, Long> copy = new HashMap<>(anticipatedDrops);
         ctx.getSelectedBlock().ifPresent(pos -> {
@@ -166,6 +250,40 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
             }
         }
         anticipatedDrops = copy;
+    }
+
+    private void rememberMined() {
+        if (!Baritone.settings().mineFinishVeins.value) {
+            return;
+        }
+        BlockPos feet = ctx.playerFeet();
+        for (BlockPos pos : knownOreLocations) {
+            if (pos.distSqr(feet) <= 49 && ctx.world().getBlockState(pos).getBlock() instanceof AirBlock) {
+                justMined.add(pos.immutable());
+            }
+        }
+    }
+
+    /**
+     * @param locs  all the ores that we know about
+     * @param mined where there was ore until just now
+     * @return the ones that are part of the same vein, including diagonally
+     */
+    static List<BlockPos> restOfVein(List<BlockPos> locs, Set<BlockPos> mined) {
+        LongOpenHashSet left = new LongOpenHashSet();
+        locs.forEach(pos -> left.add(pos.asLong()));
+        List<BlockPos> vein = new ArrayList<>();
+        Deque<BlockPos> next = new ArrayDeque<>(mined);
+        while (!next.isEmpty()) {
+            BlockPos pos = next.poll();
+            for (BlockPos near : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
+                if (left.remove(near.asLong())) {
+                    vein.add(near.immutable());
+                    next.add(near.immutable());
+                }
+            }
+        }
+        return vein;
     }
 
     @Override
@@ -195,7 +313,13 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                 return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
             }
             // can't reassign locs, gotta make a new var locs2, because we use it in a lambda right here, and variables you use in a lambda must be effectively final
-            Goal goal = new GoalComposite(locs2.stream().map(loc -> coalesce(loc, locs2, context)).toArray(Goal[]::new));
+            List<BlockPos> vein = restOfVein(locs2, justMined);
+            if (vein.stream().noneMatch(pos -> filter.has(context.bsi.get0(pos)))) {
+                // only drops at most, so this vein is done
+                justMined = new HashSet<>();
+                vein = locs2;
+            }
+            Goal goal = new GoalComposite(vein.stream().map(loc -> coalesce(loc, locs2, context)).toArray(Goal[]::new));
             knownOreLocations = locs2;
             return new PathingCommand(goal, legit ? PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH : PathingCommandType.REVALIDATE_GOAL_AND_PATH);
         }
@@ -530,11 +654,27 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
     @Override
     public void mine(int quantity, BlockOptionalMetaLookup filter) {
+        start(filter, quantity > 0 ? Collections.singletonList(new Wanted(filter, quantity)) : Collections.emptyList());
+    }
+
+    /**
+     * Mine until we have enough of all of them
+     */
+    public void mine(List<Wanted> wanted) {
+        start(combine(wanted), wanted);
+    }
+
+    private void start(BlockOptionalMetaLookup filter, List<Wanted> wanted) {
         this.filter = filter;
         if (this.filterFilter() == null) {
             this.filter = null;
         }
-        this.desiredQuantity = quantity;
+        this.wanted = wanted;
+        this.delivered.clear();
+        this.justMined = new HashSet<>();
+        if (filter != null) {
+            this.itemsBefore = ChestProcess.count(ctx.player().getInventory().getNonEquipmentItems());
+        }
         this.knownOreLocations = new ArrayList<>();
         this.blacklist = new ArrayList<>();
         this.branchPoint = null;

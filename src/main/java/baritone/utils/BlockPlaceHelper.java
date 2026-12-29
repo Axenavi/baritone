@@ -79,6 +79,7 @@ public class BlockPlaceHelper {
     private void checkPlaced(BlockPos pos, Block before, Block block) {
         if (before != block && ctx.world().getBlockState(pos).getBlock() == block) {
             baritone.getBuilderProcess().onBlockPlaced(pos, block);
+            baritone.getTreeProcess().onBlockPlaced(pos, block);
         }
     }
 }

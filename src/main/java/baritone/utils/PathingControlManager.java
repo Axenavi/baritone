@@ -64,6 +64,7 @@ public class PathingControlManager implements IPathingControlManager {
         inControlLastTick = null;
         inControlThisTick = null;
         command = null;
+        baritone.setDoingSomething(false);
         active.clear();
         for (IBaritoneProcess proc : processes) {
             proc.onLostControl();
@@ -88,6 +89,7 @@ public class PathingControlManager implements IPathingControlManager {
         inControlThisTick = null;
         PathingBehavior p = baritone.getPathingBehavior();
         command = executeProcesses();
+        baritone.setDoingSomething(inControlThisTick != null);
         if (command == null) {
             p.cancelSegmentIfSafe();
             p.secretInternalSetGoal(null);
